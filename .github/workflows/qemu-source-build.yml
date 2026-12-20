@@ -84,7 +84,8 @@ jobs:
       - name: Check real debugger transport without Canon firmware
         run: |
           QEMU_DEBUGGER_TEST_BINARY="$PWD/work/qemu-build/arm-softmmu/qemu-system-arm" \
-            python3 -m unittest tools.eos2000d.test_qemu_debugger_integration -v
+            python3 -m unittest -v tools.eos2000d.test_qemu_debugger_integration \
+              tools.eos2000d.test_qemu_storage_integration
 
       - name: Save public emulator build and diagnostics
         if: always()

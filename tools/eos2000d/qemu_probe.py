@@ -216,8 +216,10 @@ def probe(args, repeat: int) -> dict:
         if args.flash_id:
             selector += ";flash-id=" + args.flash_id
             result["experimental_flash_id"] = args.flash_id
+        cf = [] if args.sd_only else ["-drive", f"file={root}/cf.img,if=ide,format=raw"]
+        result["sd_only"] = args.sd_only
         command = [str(args.binary.resolve()), "-M", f"2000D,firmware={selector}",
-                   "-drive", f"file={root}/cf.img,if=ide,format=raw",
+                   *cf,
                    "-drive", f"file={root}/sd.img,if=sd,format=raw",
                    "-serial", f"file:{directory}/serial.log", "-display", "none",
                    "-monitor", "none", "-d", "in_asm,io,int,guest_errors",
@@ -375,6 +377,7 @@ def main():
     parser.add_argument("root", type=Path, help="private QEMU workdir")
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--log-dir", required=True, type=Path, help="private results directory outside Git")
+    parser.add_argument("--sd-only", action="store_true", help="omit dummy CF for the patched 110 model")
     parser.add_argument("--start-main", action="store_true")
     parser.add_argument("--flash-id", choices=["c22539"],
                         help="explicit hypothetical JEDEC identity; not a physical T7 fact")

@@ -235,6 +235,60 @@ def patch_flashif_texts(eos_h: str, eos_c: str) -> tuple[str, str]:
     return eos_h, eos_c
 
 
+def patch_storage(eos_c: str) -> str:
+    """Make only the 2000D.110 IDE drive optional on the pinned EOS tree."""
+    def replace(old, new):
+        nonlocal eos_c
+        if eos_c.count(new) == 1 and old not in eos_c.replace(new, ""):
+            return
+        if eos_c.count(old) != 1 or new in eos_c:
+            raise PatchError(f"missing or ambiguous EOS storage anchor: {old[:55]}")
+        eos_c = eos_c.replace(old, new)
+
+    # qtest's accelerator never executes a guest. Use it to exercise the
+    # live EOS wrappers and real IDE core in CI with no camera files.
+    replace('#include "sysemu/reset.h"',
+            '#include "sysemu/reset.h"\n#include "sysemu/qtest.h"')
+    for index in (0, 1):
+        anchor = f"    /* populate ROM{index} */\n    if (ROM{index}_SIZE"
+        replace(anchor + ")", anchor + " && !qtest_enabled())")
+
+    replace('    if (!dj) {\n        fprintf(stderr, "CF init failed',
+            '''    if (!dj && (strcmp(eos_state->model->name, MODEL_NAME_2000D) ||
+                eos_state->model->firmware_version != 110)) {
+        fprintf(stderr, "CF init failed''')
+    replace('''    ide_create_drive(&eos_state->cf.bus, 0, dj);
+    eos_state->cf.bus.ifs[0].drive_kind = IDE_CFATA;''',
+            '''    if (dj) {
+        ide_create_drive(&eos_state->cf.bus, 0, dj);
+        eos_state->cf.bus.ifs[0].drive_kind = IDE_CFATA;
+    }''')
+
+    anchor = "static int cfdma_read_data(CFState *cf);"
+    replace(anchor, '''/* The bus is initialized even without a drive. No transfer can
+ * complete and no CF IRQ may be queued without a block backend. */
+static bool eos_cf_present(void)
+{
+    return eos_state->cf.bus.ifs[0].blk != NULL;
+}
+
+''' + anchor)
+    for field in ("dma_read_request", "dma_write_request", "pending_interrupt"):
+        anchor = "if (eos_state->cf." + field
+        # The pending IRQ has an additional enable condition.
+        replace(anchor, "if (eos_cf_present() && eos_state->cf." + field)
+    dma = "        return eos_handle_A1100_IS_init(parm,address,type,value);\n    }"
+    ata = ("unsigned int eos_handle_cfata(unsigned int parm, unsigned int address, "
+           "unsigned char type, unsigned int value)\n{")
+    for anchor, label in ((dma, "CFDMA"), (ata, "CFATA")):
+        replace(anchor, anchor + '''
+    if (!eos_cf_present()) {
+        io_log("''' + label + '''", address, type, value, 0, "no CF backend", 0, 0);
+        return 0;
+    }''')
+    return eos_c
+
+
 def patch_tree(root: Path, check_only: bool = False) -> bool:
     targets = {
         "model_h": root / "hw/eos/model_list.h",
@@ -253,6 +307,7 @@ def patch_tree(root: Path, check_only: bool = False) -> bool:
     ))
 
     patched["eos_h"], patched["eos_c"] = patch_flashif_texts(original["eos_h"], patched["eos_c"])
+    patched["eos_c"] = patch_storage(patched["eos_c"])
     helper = root / "hw/eos/eos2000d_flashif.h"
     helper_text = Path(__file__).with_name("eos2000d_flashif.h").read_text()
     changed = (any(original[key] != patched[key] for key in original) or

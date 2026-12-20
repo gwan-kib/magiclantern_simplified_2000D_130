@@ -298,6 +298,20 @@ class DebuggerPacketTests(unittest.TestCase):
 
 
 class QemuWorkdirTests(unittest.TestCase):
+    def test_sd_only_is_specific_to_the_updated_110_machine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepare(root, True, True, "110", sd_only=True)
+            self.assertTrue((root / "sd.img").is_file())
+            self.assertFalse((root / "cf.img").exists())
+            for firmware in ("110", "130"):
+                self.assertIn("if=ide", launch_command(root, "qemu", firmware))
+            self.assertNotIn("if=ide", launch_command(root, "qemu", "110", sd_only=True))
+            with self.assertRaises(ValueError):
+                prepare(root, True, True, "130", sd_only=True)
+            with self.assertRaises(ValueError):
+                launch_command(root, "qemu", "130", sd_only=True)
+
     def test_110_needs_canonical_rom1_and_forbids_rom0(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
