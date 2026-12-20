@@ -16,7 +16,7 @@ from pathlib import Path
 import socket
 import struct
 import subprocess
-import tempfile
+from contextlib import ExitStack, contextmanager
 import time
 
 try:
@@ -30,14 +30,50 @@ except ImportError:
     from qemu_workdir import validate_roms
 
 
+@contextmanager
+def debugger_channels():
+    """Private, connected QMP and RSP endpoints. No listener or pathname."""
+    with ExitStack() as stack:
+        monitor, remote_monitor = socket.socketpair()
+        stack.enter_context(monitor)
+        stack.enter_context(remote_monitor)
+        debugger, remote_debugger = socket.socketpair()
+        stack.enter_context(debugger)
+        stack.enter_context(remote_debugger)
+        options = [
+            "-chardev", f"socket,id=obsqmp,fd={remote_monitor.fileno()}",
+            "-mon", "chardev=obsqmp,mode=control",
+            "-chardev", f"socket,id=obsrsp,fd={remote_debugger.fileno()}",
+            "-gdb", "chardev:obsrsp",
+        ]
+        yield options, (remote_monitor, remote_debugger), monitor, debugger
+
+
+def connect(endpoint):
+    if isinstance(endpoint, socket.socket):
+        endpoint.settimeout(4)
+        return endpoint
+    sock = socket.socket(socket.AF_UNIX)
+    try:
+        sock.settimeout(4)
+        sock.connect(str(endpoint))
+        return sock
+    except BaseException:
+        sock.close()
+        raise
+
+
 class Qmp:
-    def __init__(self, path: Path):
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(4)
-        self.sock.connect(str(path))
+    def __init__(self, path: Path | socket.socket):
+        self.sock = connect(path)
         self.stream = self.sock.makefile("rwb")
-        self.stream.readline()
-        self.command("qmp_capabilities")
+        try:
+            if "QMP" not in json.loads(self.stream.readline()):
+                raise ValueError("invalid QMP greeting")
+            self.command("qmp_capabilities")
+        except BaseException:
+            self.close()
+            raise
 
     def command(self, name: str, arguments=None):
         request = {"execute": name}
@@ -65,12 +101,10 @@ class Qmp:
 
 class Gdb:
     """Small RSP client for stops/registers/memory; never writes firmware bytes."""
-    def __init__(self, path: Path):
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(4)
-        self.sock.connect(str(path))
+    def __init__(self, path: Path | socket.socket):
+        self.sock = connect(path)
 
-    def receive(self, deadline=None):
+    def receive(self, deadline=None, *, wait_for_stop=False):
         deadline = time.monotonic() + 4 if deadline is None else deadline
 
         def read_byte():
@@ -83,8 +117,18 @@ class Gdb:
                 raise EOFError("GDB packet truncated or connection closed")
             return char
 
-        while read_byte() != b"$":
-            pass
+        try:
+            while read_byte() != b"$":
+                pass
+        except socket.timeout:
+            if wait_for_stop:
+                return None
+            raise
+        if wait_for_stop:
+            # A sample boundary only limits waiting for the first byte. Once
+            # started, finish this packet under a separate, absolute deadline.
+            # Interrupting midway desynchronizes the next reply.
+            deadline = time.monotonic() + 4
         data = bytearray()
         while True:
             char = read_byte()
@@ -97,6 +141,7 @@ class Gdb:
         checksum = read_byte() + read_byte()
         if checksum != f"{sum(data) % 256:02x}".encode():
             raise ValueError("GDB checksum mismatch")
+        self.sock.settimeout(4)
         try:
             self.sock.sendall(b"+")
         except BrokenPipeError as exc:
@@ -112,6 +157,7 @@ class Gdb:
         self.sock.sendall(b"$c#63")
 
     def interrupt(self):
+        self.sock.settimeout(4)
         self.sock.sendall(b"\x03")
         return self.receive()
 
@@ -163,9 +209,7 @@ def probe(args, repeat: int) -> dict:
     task_trace = getattr(args, "task_trace", False)
     sample_interval = getattr(args, "sample_interval", 0)
     debugger = monitor = process = None
-    # Keep Unix sockets short even when Windows-mounted results paths are long.
-    with tempfile.TemporaryDirectory(prefix="eos-qemu-") as temporary:
-        sockets = Path(temporary)
+    with debugger_channels() as (options, peers, qmp, rsp):
         selector = "110" + (";start=main" if args.start_main else "")
         if args.low_vectors:
             selector += ";vectors=low"
@@ -177,9 +221,7 @@ def probe(args, repeat: int) -> dict:
                    "-drive", f"file={root}/sd.img,if=sd,format=raw",
                    "-serial", f"file:{directory}/serial.log", "-display", "none",
                    "-monitor", "none", "-d", "in_asm,io,int,guest_errors",
-                   "-D", str(directory / "trace.log"), "-S", "-qmp",
-                   f"unix:{sockets}/qmp.sock,server,nowait", "-gdb",
-                   f"unix:{sockets}/gdb.sock,server,nowait"]
+                   "-D", str(directory / "trace.log"), "-S", *options]
         if task_trace:
             command[command.index("-d") + 1] += ",tasks,mpu"
             result["task_trace_classification"] = "QEMU + Experiment; observation fields only"
@@ -189,15 +231,11 @@ def probe(args, repeat: int) -> dict:
         with (directory / "output.log").open("wb") as output:
             try:
                 process = subprocess.Popen(command, env=environment, stdout=output,
-                                           stderr=subprocess.STDOUT, cwd=args.binary.resolve().parent)
-                deadline = time.monotonic() + 5
-                while not all((sockets / name).exists() for name in ["qmp.sock", "gdb.sock"]):
-                    if process.poll() is not None:
-                        raise RuntimeError(f"QEMU exited during setup: {process.returncode}")
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("QEMU debugger setup timed out")
-                    time.sleep(.03)
-                monitor, debugger = Qmp(sockets / "qmp.sock"), Gdb(sockets / "gdb.sock")
+                                           stderr=subprocess.STDOUT, cwd=args.binary.resolve().parent,
+                                           pass_fds=tuple(s.fileno() for s in peers))
+                for peer in peers:
+                    peer.close()
+                monitor, debugger = Qmp(qmp), Gdb(rsp)
                 debugger.command("?")
                 result["initial_registers"] = monitor.registers()
                 addresses = set(int(pc, 16) for pc in STARTUP_110_PCS) | set(args.stop_at) | set(args.watch_at)
@@ -214,22 +252,16 @@ def probe(args, repeat: int) -> dict:
                 debugger.resume()
                 next_sample = time.monotonic() + sample_interval
                 while True:
-                    try:
-                        stop = debugger.receive(min(deadline,next_sample) if sample_interval else deadline)
-                    except socket.timeout:
-                        if sample_interval and time.monotonic() < deadline:
-                            debugger.interrupt()
-                            sample = qemu_task_trace.capture(debugger,debugger.command("g"),arm_register,"sample")
-                            sample["step"] = result.get("task_events",0)+1
-                            result["task_events"] = sample["step"]
-                            with (directory/"tasks.jsonl").open("a") as stream:
-                                stream.write(json.dumps(sample)+"\n")
-                            next_sample = time.monotonic()+sample_interval
-                            debugger.resume()
-                            continue
-                        result["bounded_stop"] = True
-                        debugger.interrupt()
-                        break
+                    # Prefer the next natural stop. Only interrupt a quiet
+                    # guest if a sample is overdue by at least 50 ms.
+                    until = min(deadline, next_sample + .05) if sample_interval else deadline
+                    stop = debugger.receive(until, wait_for_stop=True)
+                    requested = stop is None
+                    if requested:
+                        stop = debugger.interrupt()
+                        if time.monotonic() >= deadline:
+                            result["bounded_stop"] = True
+                            break
                     packet = debugger.command("g")
                     pc = arm_register(packet, 15)
                     if sample_interval and time.monotonic() >= next_sample:
@@ -239,6 +271,11 @@ def probe(args, repeat: int) -> dict:
                         with (directory / "tasks.jsonl").open("a") as stream:
                             stream.write(json.dumps(sample) + "\n")
                         next_sample = time.monotonic() + sample_interval
+                    if requested and stop.startswith(("S02", "T02")):
+                        # SIGINT can land exactly at an armed breakpoint.
+                        # Leave it armed and let the guest report SIGTRAP.
+                        debugger.resume()
+                        continue
                     if not stop.startswith(("S05", "T05")):
                         raise RuntimeError(f"Unexpected debugger stop: {stop}")
                     task_event = (qemu_task_trace.capture(debugger,packet,arm_register)

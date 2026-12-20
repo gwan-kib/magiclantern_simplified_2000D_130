@@ -246,6 +246,23 @@ class DebuggerPacketTests(unittest.TestCase):
         finally:
             client.close();server.close()
 
+    def test_sampling_timeout_does_not_consume_partial_reply(self):
+        from unittest.mock import patch
+        client, server = socket.socketpair()
+        with client, server:
+            debugger = Gdb(client)
+            server.sendall(b"+$OK#9a")
+            # The stop begins before 2.5, its payload finishes afterwards.
+            with patch("tools.eos2000d.qemu_probe.time.monotonic",
+                       side_effect=[1, 2, 2.1, 3, 3, 3, 3, 3]):
+                self.assertEqual(debugger.receive(2.5, wait_for_stop=True), "OK")
+            self.assertEqual(server.recv(1), b"+")
+            self.assertIsNone(debugger.receive(0, wait_for_stop=True))
+            server.sendall(b"$O")
+            with patch("tools.eos2000d.qemu_probe.time.monotonic", side_effect=[1, 1, 6]):
+                with self.assertRaises(socket.timeout):
+                    debugger.receive(2, wait_for_stop=True)
+
     def test_receive_rejects_oversized_packet_without_ack(self):
         client,server=socket.socketpair()
         try:

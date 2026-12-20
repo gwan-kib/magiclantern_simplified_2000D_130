@@ -209,3 +209,15 @@ was changed or event injected. Correct initial state remains unresolved.
 The opt-in `--task-trace --sample-interval 5` enables private observations
 and native MPU logging; `qemu_task_report.py` validates their summaries.
 No full boot, GUI, storage mount or physical identity is established.
+
+### Private debugger transport
+
+The POSIX probe passes two connected socket pairs to QEMU. This works even
+when a local listener cannot be created. There is no exposed debugger port.
+The old Unix pathname clients remain covered by a separate integration suite.
+During long task traces, a sampling deadline now applies to the start of a
+stop packet. The client finishes that packet within four seconds or fails the
+run. It prefers a natural breakpoint up to 50 ms after the sampling interval,
+then interrupts a quiet guest. An interrupt coinciding with a breakpoint
+leaves that breakpoint armed for the actual trap. Failed or incomplete runs
+are excluded from evidence.

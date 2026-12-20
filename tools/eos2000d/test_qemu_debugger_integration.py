@@ -6,6 +6,7 @@ No Canon machine, firmware, memory capture or executing guest payload is used.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import socket
@@ -14,10 +15,12 @@ import tempfile
 import time
 import unittest
 
-from tools.eos2000d.qemu_probe import Gdb, Qmp, arm_register
+from tools.eos2000d.qemu_probe import Gdb, Qmp, arm_register, debugger_channels
 
 
 class DebuggerIntegrationTests(unittest.TestCase):
+    named = False
+
     @classmethod
     def setUpClass(cls):
         configured = os.environ.get("QEMU_DEBUGGER_TEST_BINARY")
@@ -34,24 +37,34 @@ class DebuggerIntegrationTests(unittest.TestCase):
         self.output = (root / "qemu.log").open("w+b")
         self.addCleanup(self.output.close)
         environment = dict(os.environ, QEMU_AUDIO_DRV="none")
+        if self.named:
+            qmp, rsp = root / "qmp.sock", root / "gdb.sock"
+            options = ["-qmp", f"unix:{qmp},server,nowait", "-gdb", f"unix:{rsp},server,nowait"]
+            peers = ()
+        else:
+            stack = ExitStack()
+            self.addCleanup(stack.close)
+            options, peers, qmp, rsp = stack.enter_context(debugger_channels())
         self.process = subprocess.Popen([
             str(self.binary), "-M", "versatilepb", "-m", "16M", "-S",
             "-nodefaults", "-display", "none", "-monitor", "none", "-serial", "none",
-            "-qmp", f"unix:{root}/qmp.sock,server,nowait",
-            "-gdb", f"unix:{root}/gdb.sock,server,nowait",
-        ], stdout=self.output, stderr=subprocess.STDOUT, env=environment)
+            *options,
+        ], stdout=self.output, stderr=subprocess.STDOUT, env=environment,
+            pass_fds=tuple(s.fileno() for s in peers))
         self.addCleanup(self.stop_process)
+        for peer in peers:
+            peer.close()
         deadline = time.monotonic() + 5
-        while not all((root / name).exists() for name in ("qmp.sock", "gdb.sock")):
+        while self.named and not (qmp.exists() and rsp.exists()):
             if self.process.poll() is not None:
                 self.output.seek(0)
                 self.fail("generic QEMU setup failed: " + self.output.read().decode(errors="replace"))
             if time.monotonic() >= deadline:
                 self.fail("generic QEMU debugger setup exceeded five seconds")
             time.sleep(.02)
-        self.monitor = Qmp(root / "qmp.sock")
+        self.monitor = Qmp(qmp)
         self.addCleanup(self.monitor.close)
-        self.debugger = Gdb(root / "gdb.sock")
+        self.debugger = Gdb(rsp)
         self.addCleanup(self.debugger.sock.close)
         self.assertRegex(self.debugger.command("?"), r"^[ST][0-9a-fA-F]{2}")
 
@@ -87,6 +100,11 @@ class DebuggerIntegrationTests(unittest.TestCase):
         with self.assertRaises(socket.timeout):
             self.debugger.receive(time.monotonic() + .05)
         self.assertRegex(self.debugger.command("?"), r"^[ST][0-9a-fA-F]{2}")
+
+
+class NamedDebuggerIntegrationTests(DebuggerIntegrationTests):
+    """Keep the reconnect check on hosts which can bind Unix listeners."""
+    named = True
 
     def test_reconnect_and_guest_disconnect(self):
         self.debugger.sock.close()
