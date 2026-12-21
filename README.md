@@ -20,6 +20,9 @@ Firmware 1.3.0 remains a separate, unverified platform target.
   record two bounded runs reaching Canon's display, GUI and playback queues
   and the return from Startup. These runs use opt-in models. The system
   still lacks a verified ML loader and a conflict-free RAM reservation.
+- The [virtual SD test](docs/2000D-110/reset-window.md#virtual-sd-directory-creation-and-remount)
+  observed Canon creating and reopening the four camera directories on two
+  disposable FAT16 images. No photo was captured.
 - The [Known Issues audit](docs/2000D-known-issues.md) includes the completed
   SD-only backend and remaining target evidence.
 

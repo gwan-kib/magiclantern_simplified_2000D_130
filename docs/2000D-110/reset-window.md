@@ -147,8 +147,11 @@ hypothesis. There is no claim about panel timing or pixels.
 Both display-control runs executed six dispatches with arguments 3110C,
 31118, 31124, 31130, 3113C and 31148. DisplayMgr, GuiMainTask and ImgPlayDrv
 reached the message receive service at 75D0 from FE2C13F0, FE0CC520 and
-FE27D9DC respectively (return addresses). The Startup task then reached
-4200 with LR FE0D3D98 and switched away at 1D28. Each run delivered further
+FE27D9DC respectively (return addresses). The final Startup debug
+call at FE0D3D84 entered FE11F3C8 with LR FE0D3D88, R0 = 0, R1 = 5 and
+R2 = FE0D3EFC in both traces. The exact ROM contains a terminated format
+string there. The observer requires these arguments before accepting the
+return to 4200 with LR FE0D3D98 and the subsequent switch at 1D28. Each run delivered further
 timer interrupts after that transition, 689 in one and 3,949 in the other.
 The checker requires evidence of these transitions. It rejects a timeout
 alone, a substituted second trace, an unexpected assertion or a mismatch
@@ -158,6 +161,44 @@ These observations establish that Canon reached its own task queues on a
 blank virtual SD image. They give no evidence of a rendered menu, successful
 Canon image save, safe overlay buffer, working button input or a loaded ML
 module. The experiment never patches the guest to obtain the milestone.
+
+## Virtual SD directory creation and remount
+
+The [private storage check](../../tools/eos2000d/qemu_card_probe.py) uses
+two fresh 64 MiB FAT16 fixtures. It creates only temporary regular files
+using exclusive creation. It has no option for a device or an existing image.
+Each fixture has a single inactive data partition at sector 2048, no boot
+program, no photo data, no ML files and an empty root. A second emulator
+process reopens the same fixture for each trial. Neither trial uses the
+physical card or anything from it.
+
+**Bash, repository root** — use the same private variables as above and a
+new output path. This explicitly opts into the hypothetical flash ID and
+the experimental reset, RAM, JPEG initialization and display behavior.
+
+```bash
+python3 -m tools.eos2000d.qemu_card_probe "$WORKDIR" --binary "$QEMU" \
+  --output "$PRIVATE/volume-check" --experimental-c22539
+```
+
+| Stage | CMD18 read requests | CMD25 write requests | Verified in both trials |
+|---|---:|---:|---|
+| Empty FAT16 filesystem | 6 | 16 | DCIM, MISC, DCIM/100CANON and DCIM/EOSMISC, including their parent links and matching FATs |
+| Reopen the same image | 10 | 0 | Directory sectors reread, entire image unchanged |
+
+The command decoder follows `sdio_send_command` in the pinned qemu-eos source.
+These counts measure multi-block requests, not the number of sectors. The
+checker compares the ordered request addresses, both allocation tables,
+directory entries, partition and volume headers, and unused space. It checks
+377 FlashIF accesses, the canonical startup copy, GUI and image playback
+entry and the Startup epilogue at FE0D3D98 in each process. The longer
+scheduler trace above separately establishes return and later timers.
+The firmware-free tests reject a changed FAT, incorrect parent, unexpected
+data, missing command half and new writes on remount.
+
+This qualifies creation and reuse of the camera directory tree on the
+two virtual fixtures. It leaves still-image capture, file contents, power
+loss, large cards, exFAT and physical media untested.
 
 ## What remains
 

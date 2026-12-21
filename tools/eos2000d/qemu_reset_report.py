@@ -217,7 +217,7 @@ def check_startup_return(events):
     dispatches = []
     waits = {"GuiMainTask": "0xFE0CC520", "ImgPlayDrv": "0xFE27D9DC",
              "DisplayMgr": "0xFE2C13F0"}
-    returned = switched = tick = False
+    final_call = returned = switched = tick = False
     for e in events:
         name, op = e["current"].get("name"), e["operation"]
         if name in waits and op == "message-receive" and e["pc"] == "0x000075D0":
@@ -227,8 +227,13 @@ def check_startup_return(events):
             require(not switched, "Startup resumed after its return")
             if e["pc"] == "0xFE0D3D1C":
                 dispatches.append(e["registers"][0])
+            if (op == "debug-call" and e["pc"] == "0xFE11F3C8" and e["lr"] == "0xFE0D3D88"):
+                require(dispatches == expected and
+                        e["registers"][:3] == ["0x00000000", "0x00000005", "0xFE0D3EFC"],
+                        "inconsistent final Startup debug call")
+                final_call = True
             if op == "context" and e["pc"] == "0x00004200":
-                require(not waits and dispatches == expected and e["lr"] == "0xFE0D3D98",
+                require(final_call and not waits and dispatches == expected and e["lr"] == "0xFE0D3D98",
                         "early or inconsistent Startup return")
                 returned = True
             if returned and op == "switch" and e["pc"] == "0x00001D28":

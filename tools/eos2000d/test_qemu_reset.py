@@ -123,7 +123,9 @@ class EvidenceTests(unittest.TestCase):
                            pc="0x000075D0", lr=lr) for name, lr in
                       (("GuiMainTask", "0xFE0CC520"), ("ImgPlayDrv", "0xFE27D9DC"),
                        ("DisplayMgr", "0xFE2C13F0")))
-        events.extend([dict(current=startup, operation="context", pc="0x00004200", lr="0xFE0D3D98"),
+        events.extend([dict(current=startup, operation="debug-call", pc="0xFE11F3C8",
+                            lr="0xFE0D3D88", registers=["0x00000000", "0x00000005", "0xFE0D3EFC"]),
+                       dict(current=startup, operation="context", pc="0x00004200", lr="0xFE0D3D98"),
                        dict(current=startup, operation="switch", pc="0x00001D28"),
                        dict(current=dict(name="PowerMgr"), operation="irq-reason", irq=9)])
         report.check_startup_return(events)
