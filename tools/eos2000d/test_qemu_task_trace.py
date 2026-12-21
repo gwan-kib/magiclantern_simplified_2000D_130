@@ -201,6 +201,14 @@ class ParserTests(unittest.TestCase):
             event=synthetic_event('create-call');event['name']=name
             self.assertEqual(summarize(parse_events(lines([event])))['events'],1)
 
+    def test_full_width_mmio_before_colon_and_ansi_reset(self):
+        prefix = "[INT] at 0x00001000:00002000 [0xC0000004] <- "
+        line = prefix + "0xFF0011AB\x1b[0m: Reset interrupts"
+        self.assertEqual(parse_mmio(line)[0]["value"], 0xFF0011AB)
+        for suffix in ("0x123456789: invalid", "0x1234:Z", "0x1234.bad"):
+            with self.assertRaises(ValueError):
+                parse_mmio(prefix + suffix)
+
     def test_mmio_value_is_complete_and_32_bit(self):
         prefix='[MPU] at TaskA:00001000:00002000 [0xC0000004] <- '
         for value in ['0x1G', '0x100000000', '0x']:

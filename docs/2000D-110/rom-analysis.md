@@ -65,8 +65,8 @@ reset state or flash device identity. See [qemu.md](qemu.md).
   [startup-map.md](startup-map.md); it is not evidence of physical silicon
   wiring.
 - No task/task-attribute structure layout has been established.
-- `RESTARTSTART = 0x00C80000` remains a historical RAM reservation lead; RAM,
-  BSS, allocator, and overlap boundaries are unknown.
+- Reject an unreserved `RESTARTSTART = 0x00C80000`. The [measured 110
+  allocator](reset-window.md) owns [002D0000, 00D00000) at startup.
 - Candidate `DryosDebugMsg` at `0xFE11F3C8` has a plausible function prologue,
   but no confirmed caller/string evidence; it remains unverified.
 - The LED register and values `0x46` / `0x44` are not verified. The byte

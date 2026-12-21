@@ -1,5 +1,13 @@
 # Firmware 1.1.0 software continuation
 
+**Later results** are in [ROM1 reset-window experiments](reset-window.md).
+The earlier direct-entry observations and environment limitations below are
+historical. The verified 1.1.0 ROM was rehashed, the emulator rebuilt and
+the controls repeated. KI-012 passed SD-only and CF regressions. The
+firmware's own initial GPIO write enabled an experimental Intercom exchange.
+Two bounded display-control runs reached the return from Startup. Hardware
+identity, T7 protocol fidelity and the ML handoff are still open.
+
 ## Scope and chronology
 
 The user's Canon EOS 2000D / Rebel T7 remains on firmware **1.1.0**, the primary
@@ -288,7 +296,7 @@ paired supported-CF behavior. The source-only CI build advances the build
 prerequisite but cannot prove those firmware paths without private runtime
 inputs. KI-012 remains **🟡 Ready / Fixable**.
 
-## Remaining dependency-aware work
+## Original dependency assessment before the reset-window runs
 
 | Task | Status | Exact remaining dependency |
 |---|---|---|
@@ -347,7 +355,7 @@ external-document edits. Its historical 1.3.0 scope does not override the
 user's current 1.1.0 instruction. Connected Drive searches located that
 document, but did not locate an independently usable ROM artifact.
 
-## Continuation
+## Earlier continuation plan (historical)
 
 Restore a functioning local repository/file/runtime context. Inspect current
 dev and PR #43, preserve local changes, locate existing private artifacts by

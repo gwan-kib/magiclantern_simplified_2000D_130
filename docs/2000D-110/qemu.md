@@ -1,5 +1,13 @@
 # EOS 2000D firmware 1.1.0 QEMU execution
 
+**Later results** are in [ROM1 reset-window experiments](reset-window.md).
+The earlier direct-entry observations and environment limitations below are
+historical. The verified 1.1.0 ROM was rehashed, the emulator rebuilt and
+the controls repeated. KI-012 passed SD-only and CF regressions. The
+firmware's own initial GPIO write enabled an experimental Intercom exchange.
+Two bounded display-control runs reached the return from Startup. Hardware
+identity, T7 protocol fidelity and the ML handoff are still open.
+
 The canonical ROM1-only firmware profile has now executed locally. This is
 software emulation evidence, not a complete Canon boot or a hardware test.
 The supplied ROM0 is invalid and is never loaded or replaced.

@@ -12,7 +12,10 @@ import time
 CURRENT_SLOT = 0x31170
 SWITCH_PCS = frozenset((0x1980, 0x1D28, 0x1D94))
 ENTRY_PCS = frozenset((0x7A00, 0xFE129718, 0xFE0D3C94, 0xFE0C12AC,
-                       0xFE2C1438, 0xFE2BA2F4, 0xFE0C69DC))
+                       0xFE2C1438, 0xFE2BA2F4, 0xFE0C69DC, 0xFE2BD838,
+                       0xFE0CD470, 0xFE0C9770, 0xFE12BA10, 0xFE54262C,
+                       0xFE252AA8, 0xFE0E15A4, 0xFE1DA774, 0xFE1EAC24,
+                       0xFE1D9378))
 WAIT_PCS = {0x3780: "sleep", 0x75D0: "message-receive", 0x7750: "message-send",
             0x7814: "message-try-send", 0x1B34: "wait-link", 0x19CC: "wake-unlink",
             0x7164: "flag-wait", 0x7328: "flag-set", 0x7370: "flag-clear",

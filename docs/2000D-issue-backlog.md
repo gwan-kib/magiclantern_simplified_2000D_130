@@ -19,15 +19,14 @@ unchanged.
 |---|---|---|
 | [1.1.0 loader, reservation and minimum interfaces (#44)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44) | Open; partially actionable | Existing canonical ROM and private analysis/runtime access; verified exact-target loader, safe reservation, required interfaces and identity guards |
 | [1.1.0 Canon → ML diagnostic → Canon (#45)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45) | 🔴 Blocked | #44, private QEMU baseline and an operational continuation criterion; repeat twice and reject a broken loader |
-| [Initial Intercom state/protocol (#41 / KI-020)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41) | 🔴 Blocked | Independent initial-state and protocol evidence; guest transfer, actual response, callback and Startup advancement twice |
+| [Initial Intercom state/protocol (#41 / KI-020)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41) | 🟡 Experimental progress | Canon initialized the line, exchanged data and advanced twice. Verify the actual T7 protocol independently. |
 | KI-019 installed flash identity | 🔴 Blocked | Independent chip/controller identification; C2/25/39 remains disabled by default and experimental |
-| KI-012 optional CF backend | 🟡 Ready / Fixable | Working QEMU build and paired SD-only/CF regression evidence; retain dummy-backend workaround meanwhile |
+| KI-012 optional CF backend | 🟢 Completed | Repeated SD-only and dummy-CF controls plus real 50D IDE, reset, DMA and IRQ checks in qtest. |
 
-Tooling defects may be fixed and tested independently through public-safe CI.
-This does not establish fresh ROM analysis, archived replay, QEMU execution
-or physical-camera correctness. Read [“Firmware 1.1.0 software continuation”](2000D-110/software-continuation.md)
-for the current record and exact environment limitation; “Known Issues audit”
-preserves the historical audit.
+The [1.1.0 experiments](2000D-110/reset-window.md) now reach the return from
+Canon's Startup task. #44 excludes the historical 00C80000 address because
+it overlaps the measured heap. #45 still requires a safe reservation,
+verified minimum interfaces and an actual diagnostic handoff.
 
 ---
 

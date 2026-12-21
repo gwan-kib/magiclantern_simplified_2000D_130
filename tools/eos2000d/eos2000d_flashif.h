@@ -23,6 +23,35 @@ static inline void eos_fi_reset(EosFlashIF *s)
     s->enabled = enabled;
 }
 
+/* Keep reset-window and direct entry mutually exclusive. Neither option
+ * supplies a chip ID. Only the explicit flash-id token selects that model. */
+#define EOS_110_RAM "110;reset-window=rom1;flash-id=c22539;ram-layout=512m"
+static inline bool eos_display_selected(const char *options)
+{
+    return options && !strcmp(options, EOS_110_RAM ";jp51=init;display=control");
+}
+
+static inline bool eos_jp51_selected(const char *options)
+{
+    return options && (!strcmp(options, EOS_110_RAM ";jp51=init") || eos_display_selected(options));
+}
+
+static inline bool eos_ram_layout(const char *options)
+{
+    return options && (!strcmp(options, EOS_110_RAM) || eos_jp51_selected(options));
+}
+
+static inline int eos_reset_window(const char *model, const char *options)
+{
+    if (!options) return 0;
+    if (!strstr(options, "reset-window") && !strstr(options, "ram-layout") &&
+        !strstr(options, "jp51")) return 0;
+    if (strcmp(model, "2000D")) return -1;
+    if (eos_ram_layout(options) || !strcmp(options, "110;reset-window=rom1") ||
+        !strcmp(options, "110;reset-window=rom1;flash-id=c22539")) return 1;
+    return -1;
+}
+
 /* Only this explicit option activates the hypothetical identity. Other
  * options retain legacy parsing unless flash-id is present. Reject ambiguity.
  * Returns 0=disabled, 1=selected, -1=invalid experiment options. */
@@ -30,7 +59,13 @@ static inline int eos_fi_select(EosFlashIF *s, const char *model, const char *op
 {
     unsigned seen = 0;
     memset(s, 0, sizeof(*s));
+    int window = eos_reset_window(model, options);
+    if (window < 0) return -1;
     if (!options || !strstr(options, "flash-id")) return 0;
+    if (window) {
+        s->enabled = true;
+        return 1;
+    }
     if (strcmp(model, "2000D") || strncmp(options, "110;", 4)) return -1;
     for (const char *p = options + 4; *p;) {
         const char *end = strchr(p, ';');

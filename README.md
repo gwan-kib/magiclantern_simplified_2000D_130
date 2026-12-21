@@ -16,16 +16,19 @@ Firmware 1.3.0 remains a separate, unverified platform target.
 - Nine ordered startup stages and the 315,804-byte RAM copy have been measured
   in QEMU. The optional C2 25 39 identity remains **QEMU / Experiment**;
   physical flash identity, full Canon boot and ML execution remain unverified.
-- Read [“Firmware 1.1.0 software continuation”](docs/2000D-110/software-continuation.md)
-  for current software verification and capability blockers; the [Known Issues audit](docs/2000D-known-issues.md)
-  preserves the earlier audit and appended handshake finding.
+- [Reset-window experiments and reproduction steps](docs/2000D-110/reset-window.md)
+  record two bounded runs reaching Canon's display, GUI and playback queues
+  and the return from Startup. These runs use opt-in models. The system
+  still lacks a verified ML loader and a conflict-free RAM reservation.
+- The [Known Issues audit](docs/2000D-known-issues.md) includes the completed
+  SD-only backend and remaining target evidence.
 
 - Upstream source baseline: `reticulatedpines/magiclantern_simplified:dev`
 - Primary target firmware: **1.1.0**
 - Separate future platform target: **1.3.0**
 - 1.1.0 loader/reservation/minimum interfaces: **open [prerequisite task](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44)**
 - 1.1.0 Canon → ML diagnostic → Canon milestone: **open [execution task](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45)**
-- 1.1.0 initial Intercom handshake: **blocked on [independent state/protocol evidence](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41)**
+- 1.1.0 initial Intercom handshake succeeds experimentally. **Open for [target protocol evidence](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41)**
 - Phase 0 repository baseline: **complete**
 - `platform/2000D.130/` safe skeleton: **implemented**
 - Current-generation minimal build infrastructure: **working and CI-tested on 1100D.105**

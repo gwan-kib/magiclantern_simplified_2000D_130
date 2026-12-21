@@ -4,6 +4,11 @@
 >
 > Do not put an experimental `autoexec.bin`, QEMU build, installer, or firmware-update file on a physical camera until the relevant hardware-test milestone has been completed and documented.
 
+[Current firmware 1.1.0 experiments](2000D-110/reset-window.md) reached the
+display, GUI and playback queues, followed by a return from Canon's Startup
+task. The old 00C80000 reservation conflicts with Canon's live pool. Keep
+the loader, hardware and feature gates closed.
+
 ## Target
 
 This port targets the same camera family sold as:
