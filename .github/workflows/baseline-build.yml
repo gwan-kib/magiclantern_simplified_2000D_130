@@ -81,6 +81,7 @@ jobs:
           curl --fail --silent --show-error --location "$base/model_list.c" -o /tmp/qemu-eos/hw/eos/model_list.c
           curl --fail --silent --show-error --location "$base/eos.c" -o /tmp/qemu-eos/hw/eos/eos.c
           curl --fail --silent --show-error --location "$base/eos.h" -o /tmp/qemu-eos/hw/eos/eos.h
+          curl --fail --silent --show-error --location "$base/engine.c" -o /tmp/qemu-eos/hw/eos/engine.c
           python3 tools/eos2000d/qemu_eos_patch.py /tmp/qemu-eos
           python3 tools/eos2000d/qemu_eos_patch.py /tmp/qemu-eos --check
           grep -q 'MODEL_NAME_2000D "2000D"' /tmp/qemu-eos/hw/eos/model_list.h
