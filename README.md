@@ -13,6 +13,7 @@ Firmware 1.3.0 remains a separate, unverified platform target.
 
 - The user's EOS 2000D / Rebel T7 reports **1.1.0**; the supplied rescue log
   records model ID `0x432`, and ROM1 matches the committed integrity manifest.
+- [Physical USB observations](docs/2000D-110/usb-observations.md) cover four JPEG transfers. The Windows firmware prefix remains unverified. Loader and recovery checks remain open.
 - Nine ordered startup stages and the 315,804-byte RAM copy have been measured
   in QEMU. The optional C2 25 39 identity remains **QEMU / Experiment**;
   physical flash identity, full Canon boot and ML execution remain unverified.
