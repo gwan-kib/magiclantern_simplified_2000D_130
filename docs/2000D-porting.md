@@ -9,6 +9,11 @@ display, GUI and playback queues, followed by a return from Canon's Startup
 task. The old 00C80000 reservation conflicts with Canon's live pool. Keep
 the loader, hardware and feature gates closed.
 
+The [isolated ARM diagnostic](2000D-110/diagnostic.md) now verifies the
+copy, BSS clear, CRC, register return and subsequent Canon scheduling on a
+dedicated emulator memory device. The debugger supplies the initial call.
+A target loader, a real RAM reservation and camera service bindings remain open.
+
 ## Target
 
 This port targets the same camera family sold as:
@@ -36,7 +41,7 @@ Completed groundwork:
 - a current-generation minimal-build path, validated on supported camera 1100D.105;
 - Phase 2 ROM-manifest/probe tooling and reverse-engineering documentation.
 
-For the primary 1.1.0 target, [issue #44](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44) tracks loader/reservation/minimum interfaces and [issue #45](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45) tracks Canon → ML diagnostic → Canon execution. The newer “Firmware 1.1.0 post-startup observations” identifies a pending Intercom handshake ([issue #41](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41)), not a PowerMgr deadlock. Full task/task_attr, safe reservation, minimum callable interfaces and a diagnostic channel remain unverified.
+For the primary 1.1.0 target, [issue #44](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44) tracks loader/reservation/minimum interfaces and [issue #45](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45) tracks Canon → ML diagnostic → Canon execution. The newer “Firmware 1.1.0 post-startup observations” identifies a pending Intercom handshake ([issue #41](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41)), not a PowerMgr deadlock. Full task/task_attr, a safe reservation and on-camera callable interfaces remain unverified. The test mailbox exists only in the emulator.
 
 Still unresolved for the separate 1.3.0 port:
 

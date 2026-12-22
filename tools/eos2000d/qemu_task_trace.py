@@ -96,6 +96,16 @@ def current_snapshot(debugger):
     return task_snapshot(debugger, u32(debugger.memory(CURRENT_SLOT, 4)))
 
 
+def initial_frame(debugger, task):
+    """Read only the observed 64-byte initial frame of a bounded early stack."""
+    base, size = int(task["stack_base"], 16), task["stack_size"]
+    sp = int(task["saved_sp"], 16)
+    if (type(size) is not int or size < 64 or sp % 8 or base % 8 or
+            not 0x84D24 <= base <= sp < sp + 64 == base + size <= 0x2D0000):
+        raise ValueError("unverified initial frame bounds")
+    return debugger.memory(sp, 64).hex()
+
+
 def capture(debugger, packet, arm_register, operation="context"):
     registers = [arm_register(packet, i) for i in range(16)]
     pc = registers[15]

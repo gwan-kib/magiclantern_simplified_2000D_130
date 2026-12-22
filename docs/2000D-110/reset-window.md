@@ -7,6 +7,10 @@ Lantern loader, installation, visible UI or photo capture has been demonstrated.
 The physical chip, mapping and peripheral behavior remain unverified.
 Keep KI-019, #41, #44 and #45 open.
 
+A [subsequent experiment](diagnostic.md) adds an isolated ARM diagnostic
+to this baseline and checks the return to Canon. The Canon-only runs and
+their original limitations below remain the controls.
+
 ## What was reproduced
 
 ROM1 was rehashed against [the manifest](rom-manifest.json). Only the

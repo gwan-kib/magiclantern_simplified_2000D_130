@@ -26,9 +26,15 @@ static inline void eos_fi_reset(EosFlashIF *s)
 /* Keep reset-window and direct entry mutually exclusive. Neither option
  * supplies a chip ID. Only the explicit flash-id token selects that model. */
 #define EOS_110_RAM "110;reset-window=rom1;flash-id=c22539;ram-layout=512m"
+#define EOS_110_DISPLAY EOS_110_RAM ";jp51=init;display=control"
+static inline bool eos_ml_lab_selected(const char *options)
+{
+    return options && !strcmp(options, EOS_110_DISPLAY ";ml-lab=1");
+}
+
 static inline bool eos_display_selected(const char *options)
 {
-    return options && !strcmp(options, EOS_110_RAM ";jp51=init;display=control");
+    return options && (!strcmp(options, EOS_110_DISPLAY) || eos_ml_lab_selected(options));
 }
 
 static inline bool eos_jp51_selected(const char *options)
@@ -45,7 +51,7 @@ static inline int eos_reset_window(const char *model, const char *options)
 {
     if (!options) return 0;
     if (!strstr(options, "reset-window") && !strstr(options, "ram-layout") &&
-        !strstr(options, "jp51")) return 0;
+        !strstr(options, "jp51") && !strstr(options, "ml-lab")) return 0;
     if (strcmp(model, "2000D")) return -1;
     if (eos_ram_layout(options) || !strcmp(options, "110;reset-window=rom1") ||
         !strcmp(options, "110;reset-window=rom1;flash-id=c22539")) return 1;

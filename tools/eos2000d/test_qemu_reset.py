@@ -173,6 +173,15 @@ int main(void) {
     assert(eos_display_selected(EOS_110_RAM ";jp51=init;display=control"));
     assert(!eos_display_selected(EOS_110_RAM ";jp51=init"));
     assert(eos_fi_select(&f,"2000D", EOS_110_RAM ";display=control")<0);
+    assert(!eos_ml_lab_selected(NULL) && !eos_ml_lab_selected(EOS_110_DISPLAY));
+    assert(eos_ml_lab_selected(EOS_110_DISPLAY ";ml-lab=1"));
+    assert(eos_fi_select(&f,"2000D",EOS_110_DISPLAY ";ml-lab=1")==1);
+    assert(eos_fi_select(&f,"1300D",EOS_110_DISPLAY ";ml-lab=1")<0);
+    assert(eos_fi_select(&f,"2000D","130;ml-lab=1")<0);
+    assert(eos_fi_select(&f,"2000D","110;ml-lab=1")<0);
+    assert(eos_fi_select(&f,"2000D",EOS_110_RAM ";ml-lab=1")<0);
+    assert(eos_fi_select(&f,"2000D",EOS_110_DISPLAY ";ml-lab=1;ml-lab=1")<0);
+    assert(eos_fi_select(&f,"2000D",EOS_110_DISPLAY ";ml-lab=0")<0);
     EosDisplayControl d = {0};
     uint32_t v = 3;
     assert(!eos_display_access(&d,0xc04000b4,true,&v));

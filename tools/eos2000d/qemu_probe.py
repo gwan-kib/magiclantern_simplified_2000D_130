@@ -101,6 +101,10 @@ class Qmp:
 
 class Gdb:
     """Small RSP client for stops/registers/memory; never writes firmware bytes."""
+    # Immutable initial state also works for socket-pair test fixtures.
+    _buffer = b""
+    _cursor = 0
+
     def __init__(self, path: Path | socket.socket):
         self.sock = connect(path)
 
@@ -111,11 +115,17 @@ class Gdb:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise socket.timeout("GDB receive deadline exceeded")
-            self.sock.settimeout(remaining)
-            char = self.sock.recv(1)
-            if not char:
-                raise EOFError("GDB packet truncated or connection closed")
-            return char
+            # Bulk reads avoid one syscall per byte in long scheduler traces.
+            # Keep bytes beyond this reply for the next packet. Deadlines,
+            # size bounds and checksum checks still apply to every packet.
+            if self._cursor == len(self._buffer):
+                self.sock.settimeout(remaining)
+                self._buffer = self.sock.recv(4096)
+                self._cursor = 0
+                if not self._buffer:
+                    raise EOFError("GDB packet truncated or connection closed")
+            self._cursor += 1
+            return self._buffer[self._cursor-1:self._cursor]
 
         try:
             while read_byte() != b"$":
@@ -247,6 +257,7 @@ def probe(args, repeat: int) -> dict:
         "timeout_seconds": args.timeout, "stages": [],
     }
     task_trace = getattr(args, "task_trace", False)
+    trace_limit = getattr(args, "trace_limit", None)
     sample_interval = getattr(args, "sample_interval", 0)
     debugger = monitor = process = None
     with debugger_channels() as (options, peers, qmp, rsp):
@@ -268,6 +279,9 @@ def probe(args, repeat: int) -> dict:
         if args.display_control:
             selector += ";display=control"
             result["experimental_display"] = True
+        lab = getattr(args, "lab", None)
+        if lab is not None:
+            selector += ";ml-lab=1"
         cf = [] if args.sd_only else ["-drive", f"file={root}/cf.img,if=ide,format=raw"]
         result["sd_only"] = args.sd_only
         command = [str(args.binary.resolve()), "-M", f"2000D,firmware={selector}",
@@ -281,6 +295,8 @@ def probe(args, repeat: int) -> dict:
         if task_trace:
             command[command.index("-d") + 1] += ",tasks,mpu"
             result["task_trace_classification"] = "QEMU + Experiment; observation fields only"
+        if lab is not None:
+            command.extend(lab.device())
         result["command"] = command
         environment = os.environ.copy()
         environment["QEMU_EOS_WORKDIR"] = str(root)
@@ -344,6 +360,8 @@ def probe(args, repeat: int) -> dict:
                         raise RuntimeError(f"Unexpected debugger stop: {stop}")
                     task_event = (qemu_task_trace.capture(debugger,packet,arm_register)
                                   if task_trace and pc in qemu_task_trace.TRACE_PCS else None)
+                    if lab is not None and task_event and task_event["operation"] == "created-tcb":
+                        task_event["initial_frame"] = qemu_task_trace.initial_frame(debugger, task_event["created"])
                     trace_event = None
                     if pc == 0xFE0C0000 and args.reset_window:
                         for early in flash_pcs & qemu_flash_trace.RESET_MMIO_PCS:
@@ -382,6 +400,10 @@ def probe(args, repeat: int) -> dict:
                     if pc == 0xFE0C3A38:
                         result["ram_copy"] = verify_ram_copy(debugger, rom)
                         result["vectors_at_cstart"] = debugger.memory(0, 0x38).hex()
+                        if lab is not None:
+                            result["lab"] = lab.run(debugger, monitor, result, packet)
+                            if result["lab"]["rejected"]:
+                                break
                     if pc in args.stop_at or (task_trace and pc == 0x3CBC):
                         result["stop_address"] = f"0x{pc:08X}"
                         if pc == 0x3CBC:
@@ -424,6 +446,10 @@ def probe(args, repeat: int) -> dict:
                                 stream.write(json.dumps(trace_event) + "\n")
                         if debugger.command(f"Z1,{pc:x},4") != "OK":
                             raise RuntimeError("Cannot restore trace breakpoint")
+                    if task_event and trace_limit and trace_limit(task_event):
+                        result["bounded_stop"] = True
+                        result["post_startup_ticks"] = trace_limit.ticks
+                        break
                     if time.monotonic() >= deadline:
                         result["bounded_stop"] = True
                         break

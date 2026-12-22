@@ -18,15 +18,16 @@ unchanged.
 | Task | Current status | Dependencies / exit |
 |---|---|---|
 | [1.1.0 loader, reservation and minimum interfaces (#44)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44) | Open; partially actionable | Existing canonical ROM and private analysis/runtime access; verified exact-target loader, safe reservation, required interfaces and identity guards |
-| [1.1.0 Canon → ML diagnostic → Canon (#45)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45) | 🔴 Blocked | #44, private QEMU baseline and an operational continuation criterion; repeat twice and reject a broken loader |
+| [1.1.0 Canon → ML diagnostic → Canon (#45)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45) | 🟡 Partial | Paired debugger-assisted diagnostic, failure control and scheduler checks passed. Repeat with the verified target loader from #44. |
 | [Initial Intercom state/protocol (#41 / KI-020)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41) | 🟡 Experimental progress | Canon initialized the line, exchanged data and advanced twice. Verify the actual T7 protocol independently. |
 | KI-019 installed flash identity | 🔴 Blocked | Independent chip/controller identification; C2/25/39 remains disabled by default and experimental |
 | KI-012 optional CF backend | 🟢 Completed | Repeated SD-only and dummy-CF controls plus real 50D IDE, reset, DMA and IRQ checks in qtest. |
 
 The [1.1.0 experiments](2000D-110/reset-window.md) now reach the return from
 Canon's Startup task. #44 excludes the historical 00C80000 address because
-it overlaps the measured heap. #45 still requires a safe reservation,
-verified minimum interfaces and an actual diagnostic handoff.
+it overlaps the measured heap. [Two diagnostic runs](2000D-110/diagnostic.md)
+used an isolated QEMU device, ML copy and clear routines and an ARM checksum.
+The physical reservation and autonomous launch path remain unresolved.
 
 ---
 

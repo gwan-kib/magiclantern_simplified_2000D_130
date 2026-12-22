@@ -330,7 +330,18 @@ def patch_reset_window(eos_c: str) -> str:
     }
 
 '''
-    return _insert_once(eos_c, '    /* init SD card */', block, 'EOS2000D_110_RESET_WINDOW')
+    eos_c = _insert_once(eos_c, '    /* init SD card */', block, 'EOS2000D_110_RESET_WINDOW')
+    lab = r'''    /* EOS2000D_110_ML_LAB: dedicated synthetic test memory, not EOS RAM.
+     * Only accessible after the exact model, selector and ROM checks above. */
+    if (eos_ml_lab_selected(options)) {
+        MemoryRegion *test = g_new(MemoryRegion, 1);
+        memory_region_init_ram(test, NULL, "eos.110.lab", 0x100000, &error_abort);
+        memset(memory_region_get_ram_ptr(test), 0xa5, 0x100000);
+        memory_region_add_subregion(eos_state->system_mem, 0x70000000, test);
+    }
+
+'''
+    return _insert_once(eos_c, '    /* init SD card */', lab, 'EOS2000D_110_ML_LAB')
 
 
 def patch_jp51(eos_h, eos_c, engine):

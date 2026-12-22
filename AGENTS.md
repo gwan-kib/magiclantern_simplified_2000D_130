@@ -66,8 +66,10 @@ KI-019 (independent installed flash identity) and KI-020 / #41 (initial
 Intercom state and response protocol) remain separate evidence boundaries.
 An opt-in C2/25/39 experiment does not close either issue. Static analysis
 and independent tooling work may continue while a runtime dependency blocks
-a different task. The full task/task_attr variant, safe memory reservation
-and minimal diagnostic interface remain unresolved.
+a different task. The full task/task_attr variant and a camera-safe memory reservation
+remain unresolved. The isolated diagnostic needs no Canon services or
+task layout. Keep the test device and one debugger-assisted call separate
+from target loader and hardware evidence.
 
 The future 1.3.0 chain still needs a canonical 1.3.0 ROM, followed by its own
 boot/memory/task/stub verification, minimal build, Canon/ML execution and
@@ -94,6 +96,7 @@ Before changing a subsystem, read the relevant document.
 - `docs/2000D-110/task-structure.md`
 - `docs/2000D-110/stub-evidence.json`
 - `docs/2000D-110/qemu.md`
+- `docs/2000D-110/diagnostic.md` — debugger-assisted execution in a synthetic device, progress on #44 and #45.
 
 - `docs/2000D-130/rom-analysis.md`
 - `docs/2000D-130/rom-manifest.json`

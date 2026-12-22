@@ -122,12 +122,14 @@ disassembly are excluded from this repository.
 
 The rebuilt emulator and rehashed private ROM advanced through the six
 Startup dispatches twice. The 00C80000 lead overlaps Canon's allocated
-pool. Qualify a reservation and return path for #44, then demonstrate the
-diagnostic for #45. Independent chip evidence remains necessary for KI-019.
+pool. The [isolated ARM experiment](2000D-110/diagnostic.md) has since
+reproduced a debugger-assisted diagnostic and return twice. #44 still needs
+a target reservation and loader. #45 must repeat the continuation with that
+path. Independent chip evidence remains necessary for KI-019.
 Another identical 1.1.0 dump would not address these gaps.
 
-Experimental task startup is established; Canon → ML → Canon execution,
-full Canon startup, physical minimal boot and a usable ML menu are not.
+The new test uses temporary virtual RAM and a debugger. Full Canon startup,
+autonomous ML boot and a usable ML menu remain unverified.
 Issue counts measure this tracker, not percentage completion of the port.
 No camera, SD card, boot flag, FIR, Canon instruction, ML payload or active
 2000D hardware constant was changed during this pass.

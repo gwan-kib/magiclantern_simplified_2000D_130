@@ -1,12 +1,13 @@
-"""Check paired, private 2000D.110 reset-window observations, without a payload.
+"""Check paired private 2000D.110 reset-window observations.
 
-This is a regression check for identified emulator outcomes. It never grants
-loader, hardware, boot, or memory-reservation approval.
+The default path rejects instrumented runs. The separate lab runner binds
+an exact test-image digest and requires additional dispatch evidence.
 """
 from __future__ import annotations
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -170,6 +171,60 @@ def check_stacks(events):
     return created
 
 
+def check_initial_contexts(events):
+    """Offline observations only. No selected task ABI, ID API or writable address."""
+    stride = 0x54
+    # See task-structure.md. This is an observed array relation for this
+    # exact 110 FAT16 experiment, not an address used to read guest memory.
+    observed_base = 0x141DA8
+    tasks, dispatched, loaded = {}, set(), set()
+    for event in events:
+        if event["operation"] == "created-tcb":
+            task = event["created"]
+            ptr = int(task["pointer"], 16)
+            raw = bytes.fromhex(task["raw_tcb"])
+            require(len(raw) == stride, "truncated creation record")
+            words = struct.unpack("<21I", raw)
+            slot = words[16] & 0xffff
+            require(slot and ptr == observed_base + slot * stride and words[12] == ptr
+                    and ptr not in tasks, "task ID, self or stride differs")
+            for key, offset in (("entry", 12), ("argument", 16), ("object", 20), ("stack_base", 28),
+                                ("name_pointer", 36), ("id", 64), ("saved_sp", 80)):
+                require(int(task[key], 16) == words[offset // 4], "TCB word mismatch: " + key)
+            require(task["stack_size"] == words[8] and task["state_byte"] == raw[73] and
+                    task["wait_kind_byte"] == raw[77], "TCB size or state mismatch")
+            frame = bytes.fromhex(event["initial_frame"])
+            require(len(frame) == 64 and hashlib.sha256(frame).hexdigest() ==
+                    "5eb221d6cc75e6ec365ca37164bc70248efb5299654ca1216dc7f58649f92c70",
+                    "unexpected initial task context")
+            tasks[ptr] = task
+        elif event["operation"] in ("context", "entry"):
+            pointer = int(event["current"]["pointer"], 16)
+            if event["operation"] == "entry":
+                require(pointer in loaded, "task entered before dispatch loaded entry")
+            if event["pc"] not in ("0x000041DC", "0x000041F8"):
+                continue
+            require(pointer in tasks, "dispatcher lacks a creation record")
+            task = tasks[pointer]
+            top = int(task["stack_base"], 16) + task["stack_size"]
+            sp = int(event["sp"], 16)
+            if event["pc"] == "0x000041DC":
+                require(pointer not in dispatched and sp == top, "wrong dispatch SP or repeated dispatch")
+                dispatched.add(pointer)
+            else:
+                require(pointer in dispatched and pointer not in loaded and sp == top-16 and
+                        event["registers"][1] == task["entry"], "incorrect dispatcher entry load")
+                loaded.add(pointer)
+    require(loaded and dispatched == loaded, "missing dispatch or incomplete entry load")
+    # The occupied task records must stay clear of every observed stack,
+    # including stacks whose storage was subsequently reused.
+    for t in tasks.values():
+        lo = int(t["stack_base"], 16)
+        hi = lo + t["stack_size"]
+        require(all(ptr + stride <= lo or ptr >= hi for ptr in tasks), "TCB overlaps task stack")
+    return len(loaded)
+
+
 def check_assertion(result, filename, line):
     record = extract_assertion(result)
     require(record and record["filename"] == filename and record["line"] == line and
@@ -217,7 +272,8 @@ def check_startup_return(events):
     dispatches = []
     waits = {"GuiMainTask": "0xFE0CC520", "ImgPlayDrv": "0xFE27D9DC",
              "DisplayMgr": "0xFE2C13F0"}
-    final_call = returned = switched = tick = False
+    final_call = returned = switched = False
+    ticks = 0
     for e in events:
         name, op = e["current"].get("name"), e["operation"]
         if name in waits and op == "message-receive" and e["pc"] == "0x000075D0":
@@ -239,8 +295,9 @@ def check_startup_return(events):
             if returned and op == "switch" and e["pc"] == "0x00001D28":
                 switched = True
         elif switched and op == "irq-reason" and e["irq"] == 9:
-            tick = True
-    require(tick, "missing Startup return, switch or subsequent timer")
+            ticks += 1
+    require(ticks, "missing Startup return, switch or subsequent timer")
+    return ticks
 
 
 def check_display(result, events, mmio, by_pc, enabled):
@@ -286,7 +343,26 @@ def check_progress(result, events):
         require(any(predicate(e) for e in pending), f"missing later progress: {label}")
 
 
-def check_run(directory, repeat):
+LAB_STOPS = ("lab_start", "ml_loader", "diagnostic_entry", "diagnostic_done", "lab_return")
+COPY_CRC = 0x6B98C421  # Independently checked over the exact 315804-byte copy.
+
+
+def check_diagnostic(result, expected_digest):
+    """Bind the full scheduler report to an executed, successful minimal image."""
+    record = result.get("lab")
+    require(isinstance(record, dict) and isinstance(expected_digest, str) and
+            re.fullmatch(r"[0-9a-f]{64}", expected_digest) and
+            record.get("sha256") == expected_digest and record.get("case") == "minimal" and
+            record.get("rejected") is False and record.get("stages") == [*LAB_STOPS, "cstart"] and
+            record.get("crc32") == COPY_CRC and type(record.get("checks")) is int and
+            record["checks"] == 0, "missing or inconsistent diagnostic evidence")
+    command = result["command"]
+    require(command.count("-device") == 1 and command[-2] == "-device" and
+            re.fullmatch(r"loader,file=(?:[^,]|,,)+/lab[.]img,addr=0x70001000,force-raw=on", command[-1]),
+            "wrong or ambiguous test device")
+
+
+def check_run(directory, repeat, *, lab_hash=None):
     result = json.loads((directory / "result.json").read_text())
     by_pc = check_stops(result)
     require(type(result.get("repeat")) is int and result["repeat"] == repeat,
@@ -308,6 +384,13 @@ def check_run(directory, repeat):
         selector += ";jp51=init"
     if display:
         selector += ";display=control"
+    if lab_hash is not None:
+        require(display, "lab without display experiment")
+        check_diagnostic(result, lab_hash)
+        selector += ";ml-lab=1"
+    else:
+        require("lab" not in result and "-device" not in result["command"],
+                "unexpected debugger-assisted diagnostic")
     argv = result["command"]
     require(isinstance(argv, list) and argv.count("-M") == 1 and
             argv[argv.index("-M") + 1] == selector and
@@ -333,6 +416,11 @@ def check_run(directory, repeat):
     check_wire(mmio)
     check_handshake(events)
     summary["created"] = check_stacks(events)
+    if lab_hash is not None:
+        summary["dispatches"] = check_initial_contexts(events)
+        summary["post_startup_ticks"] = check_startup_return(events)
+        require(summary["post_startup_ticks"] == result.get("post_startup_ticks") == 32,
+                "post-return timer count differs from bounded capture")
     summary["entry_hits"] = sum(e["operation"] == "entry" for e in events)
     reasons = Counter(e["irq"] for e in events if e["operation"] == "irq-reason")
     summary.update(mreq=reasons[0x50], sio3=reasons[0x36], ticks=reasons[9])
@@ -346,7 +434,7 @@ def check_run(directory, repeat):
     return dict(summary, outcome=outcome)
 
 
-def check_pair(root):
+def check_pair(root, *, lab_hash=None):
     paths = [root / f"reset-window-{i}" for i in (1, 2)]
     require(not (paths[0] / "result.json").samefile(paths[1] / "result.json"),
             "same capture supplied twice")
@@ -358,7 +446,7 @@ def check_pair(root):
             require(type(stamp) is int and stamp > 0, "invalid first timestamp")
             stamps.append(stamp)
     require(stamps[0] != stamps[1], "same flash trace supplied twice")
-    runs = [check_run(directory, n) for n, directory in enumerate(paths, 1)]
+    runs = [check_run(directory, n, lab_hash=lab_hash) for n, directory in enumerate(paths, 1)]
     for key in ("machine", "outcome"):
         require(runs[0][key] == runs[1][key], "paired experiments disagree")
     return runs

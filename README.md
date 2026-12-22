@@ -15,7 +15,13 @@ Firmware 1.3.0 remains a separate, unverified platform target.
   records model ID `0x432`, and ROM1 matches the committed integrity manifest.
 - Nine ordered startup stages and the 315,804-byte RAM copy have been measured
   in QEMU. The optional C2 25 39 identity remains **QEMU / Experiment**;
-  physical flash identity, full Canon boot and ML execution remain unverified.
+  physical flash identity, complete Canon boot and autonomous ML startup
+  remain unverified.
+- The [isolated ARM diagnostic](docs/2000D-110/diagnostic.md) ran twice
+  on the emulated Canon processor. After the debugger-assisted call, Canon
+  returned from Startup and delivered 32 further timer interrupts in each
+  run. A truncated copy was rejected. Two optional photography suites also
+  passed with simulated services. No physical camera build is available.
 - [Reset-window experiments and reproduction steps](docs/2000D-110/reset-window.md)
   record two bounded runs reaching Canon's display, GUI and playback queues
   and the return from Startup. These runs use opt-in models. The system

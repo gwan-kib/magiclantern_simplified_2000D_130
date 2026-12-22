@@ -6,7 +6,9 @@ historical. The verified 1.1.0 ROM was rehashed, the emulator rebuilt and
 the controls repeated. KI-012 passed SD-only and CF regressions. The
 firmware's own initial GPIO write enabled an experimental Intercom exchange.
 Two bounded display-control runs reached the return from Startup. Hardware
-identity, T7 protocol fidelity and the ML handoff are still open.
+identity, T7 protocol fidelity and an autonomous ML handoff are still open.
+The [later isolated ARM diagnostic](diagnostic.md) verifies a debugger-assisted
+call, return and continued Canon activity using dedicated virtual memory.
 
 The canonical ROM1-only firmware profile has now executed locally. This is
 software emulation evidence, not a complete Canon boot or a hardware test.
