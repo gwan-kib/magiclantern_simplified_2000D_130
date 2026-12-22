@@ -12,7 +12,10 @@ import time
 CURRENT_SLOT = 0x31170
 SWITCH_PCS = frozenset((0x1980, 0x1D28, 0x1D94))
 ENTRY_PCS = frozenset((0x7A00, 0xFE129718, 0xFE0D3C94, 0xFE0C12AC,
-                       0xFE2C1438, 0xFE2BA2F4, 0xFE0C69DC))
+                       0xFE2C1438, 0xFE2BA2F4, 0xFE0C69DC, 0xFE2BD838,
+                       0xFE0CD470, 0xFE0C9770, 0xFE12BA10, 0xFE54262C,
+                       0xFE252AA8, 0xFE0E15A4, 0xFE1DA774, 0xFE1EAC24,
+                       0xFE1D9378))
 WAIT_PCS = {0x3780: "sleep", 0x75D0: "message-receive", 0x7750: "message-send",
             0x7814: "message-try-send", 0x1B34: "wait-link", 0x19CC: "wake-unlink",
             0x7164: "flag-wait", 0x7328: "flag-set", 0x7370: "flag-clear",
@@ -91,6 +94,16 @@ def qualify_created(debugger, pointer, descriptor):
 
 def current_snapshot(debugger):
     return task_snapshot(debugger, u32(debugger.memory(CURRENT_SLOT, 4)))
+
+
+def initial_frame(debugger, task):
+    """Read only the observed 64-byte initial frame of a bounded early stack."""
+    base, size = int(task["stack_base"], 16), task["stack_size"]
+    sp = int(task["saved_sp"], 16)
+    if (type(size) is not int or size < 64 or sp % 8 or base % 8 or
+            not 0x84D24 <= base <= sp < sp + 64 == base + size <= 0x2D0000):
+        raise ValueError("unverified initial frame bounds")
+    return debugger.memory(sp, 64).hex()
 
 
 def capture(debugger, packet, arm_register, operation="context"):

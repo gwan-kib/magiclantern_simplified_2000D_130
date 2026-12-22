@@ -1,5 +1,13 @@
 # Firmware 1.1.0 post-startup observations
 
+**Later results** are in [ROM1 reset-window experiments](reset-window.md).
+The earlier direct-entry observations and environment limitations below are
+historical. The verified 1.1.0 ROM was rehashed, the emulator rebuilt and
+the controls repeated. KI-012 passed SD-only and CF regressions. The
+firmware's own initial GPIO write enabled an experimental Intercom exchange.
+Two bounded display-control runs reached the return from Startup. Hardware
+identity, T7 protocol fidelity and the ML handoff are still open.
+
 **Classification: QEMU + Experiment throughout.** Direct main entry, low
 vectors and the hypothetical `flash-id=c22539` are explicit assumptions.
 These results do not describe a physical T7 boot. KI-019 remains open.

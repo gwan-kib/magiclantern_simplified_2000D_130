@@ -2,13 +2,13 @@
 
 > **Experimental porting repository. Not ready for installation on a physical camera.**
 
-This fork tracks current Magic Lantern development while building support for the **Canon EOS 1500D / 2000D / Rebel T7 on firmware 1.3.0**.
+This fork tracks current Magic Lantern development while building support for the **Canon EOS 1500D / 2000D / Rebel T7 on firmware 1.1.0**.
 
-The public fork this work started from contained early ROM/cache-hack notes, but the camera-specific platform implementation was not present. This repository therefore treats those notes as leads until they are independently verified against the exact 1.3.0 ROM.
+The public fork this work started from contained early ROM/cache-hack notes, but the camera-specific platform implementation was not present. This repository therefore treats those notes as leads until they are independently verified against the exact target ROM. Firmware 1.3.0 remains a separate future port; the user's camera stays on 1.1.0.
 
 ## Port status
 
-Current active work: **firmware 1.1.0 ROM analysis and bounded QEMU execution**.
+Current active work: **firmware 1.1.0 implementation prerequisites and bounded offline execution**.
 Firmware 1.3.0 remains a separate, unverified platform target.
 
 - The user's EOS 2000D / Rebel T7 reports **1.1.0**; the supplied rescue log
@@ -16,12 +16,37 @@ Firmware 1.3.0 remains a separate, unverified platform target.
 - [Physical USB observations](docs/2000D-110/usb-observations.md) cover four JPEG transfers. The Windows firmware prefix remains unverified. Loader and recovery checks remain open.
 - Nine ordered startup stages and the 315,804-byte RAM copy have been measured
   in QEMU. The optional C2 25 39 identity remains **QEMU / Experiment**;
-  physical flash identity, full Canon boot and ML execution remain unverified.
-- See the [complete Known Issues audit](docs/2000D-known-issues.md) for current
-  status, evidence, remaining blockers and verification limitations.
+  physical flash identity, complete Canon boot and autonomous ML startup
+  remain unverified.
+- [Software-only startup comparison](docs/2000D-110/software-models.md)
+  exercises three flash identities. QEMU can now run the stills tests
+  before Canon reset without a debugger. A CPU observer confirmed writes
+  to the end of Canon's heap. The test exits before Canon starts and
+  cannot provide a resident camera menu.
+- [Startup memory tests](docs/2000D-110/startup-frame.md) verified temporary
+  stack use and restoration in QEMU. Canon immediately reused the stack.
+  The proposed address `00C80000` belongs to Canon's allocator in every snapshot.
+- The [isolated ARM diagnostic](docs/2000D-110/diagnostic.md) ran twice
+  on the emulated Canon processor. After the debugger-assisted call, Canon
+  returned from Startup and delivered 32 further timer interrupts in each
+  run. A truncated copy was rejected. Two optional photography suites also
+  passed with simulated services. No physical camera build is available.
+- [Reset-window experiments and reproduction steps](docs/2000D-110/reset-window.md)
+  record two bounded runs reaching Canon's display, GUI and playback queues
+  and the return from Startup. These runs use opt-in models. The system
+  still lacks a verified ML loader and a conflict-free RAM reservation.
+- The [virtual SD test](docs/2000D-110/reset-window.md#virtual-sd-directory-creation-and-remount)
+  observed Canon creating and reopening the four camera directories on two
+  disposable FAT16 images. No photo was captured.
+- The [Known Issues audit](docs/2000D-known-issues.md) includes the completed
+  SD-only backend and remaining target evidence.
 
 - Upstream source baseline: `reticulatedpines/magiclantern_simplified:dev`
-- Target firmware: **1.3.0**
+- Primary target firmware: **1.1.0**
+- Separate future platform target: **1.3.0**
+- 1.1.0 loader/reservation/minimum interfaces: **open [prerequisite task](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44)**
+- 1.1.0 Canon → ML diagnostic → Canon milestone: **open [execution task](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45)**
+- 1.1.0 initial Intercom handshake succeeds experimentally. **Open for [target protocol evidence](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41)**
 - Phase 0 repository baseline: **complete**
 - `platform/2000D.130/` safe skeleton: **implemented**
 - Current-generation minimal build infrastructure: **working and CI-tested on 1100D.105**
@@ -52,7 +77,7 @@ Start here:
 - [Release hardening plan](docs/2000D-130/release-hardening.md)
 - [GitHub issues](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues)
 
-Do not copy firmware addresses from other cameras. The EOS 1300D can be useful as a late DIGIC 4+ structural reference, but all 2000D constants must be derived from and verified against the 2000D firmware 1.3.0 ROM.
+Do not copy firmware addresses from other cameras. The EOS 1300D can be useful as a late DIGIC 4+ structural reference, but each executable value must be verified against its exact target ROM. Missing 1.3.0 evidence does not block independent 1.1.0 work; 1.1.0 findings do not verify 1.3.0 values.
 
 ---
 

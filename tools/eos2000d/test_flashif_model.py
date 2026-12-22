@@ -6,6 +6,25 @@ import unittest
 from pathlib import Path
 
 CASES = {
+    'alternate_profiles': r"""
+        const char *opts[] = {"110;reset-window=rom1;flash-id=20bb19",
+                              "110;reset-window=rom1;flash-id=010219"};
+        const unsigned ids[] = {0x20bb19, 0x010219};
+        for (unsigned i=0; i<2; ++i) {
+            assert(eos_fi_select(&s, "1300D", opts[i]) < 0 && !s.enabled);
+            assert(eos_fi_select(&s, "2000D", opts[i]) == 1);
+            eos_fi_reset(&s);
+            assert(eos_fi_rdid(&s) == ids[i] && !eos_ram_layout(opts[i]));
+            eos_fi_command(&s, 0x9f);
+            for (unsigned n=0; n<3; ++n) {
+                assert(eos_fi_bank_read(&s,n,1,&v));
+                assert(v==((ids[i]>>(16-8*n))&0xff));
+            }
+        }
+        assert(eos_fi_select(&s,"2000D","110;reset-window=rom1;flash-id=20bb19;ram-layout=512m")<0);
+        assert(eos_fi_select(&s,"2000D","110;reset-window=rom1;flash-id=010219;ml-lab=1")<0);
+        assert(eos_fi_select(&s,"2000D","110;reset-window=rom1;flash-id=010219;flash-id=c22539")<0);
+    """,
     'reset': 's.wel=true; s.busy=true; s.phase=EOS_FI_RDID; s.id_index=2; s.regs[0]=9; eos_fi_reset(&s); assert(s.enabled && !s.wel && !s.busy && s.phase==EOS_FI_IDLE && !s.id_index && !s.regs[0]);',
     'wren': 'eos_fi_command(&s,6); assert(s.wel && !s.busy && s.phase==EOS_FI_IDLE);',
     'rdid': 'eos_fi_command(&s,0x9f); for(unsigned i=0;i<3;i++){assert(eos_fi_bank_read(&s,i,1,&v)); assert(v==id[i]);}',

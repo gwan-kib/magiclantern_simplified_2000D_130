@@ -176,6 +176,23 @@ class DebuggerPacketTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_ram_copy(None, bytes(rom))
 
+    def test_complete_reply_peer_disconnect_is_eof(self):
+        for packet in (b"W00", b"OK"):
+            with self.subTest(packet=packet):
+                client, server = socket.socketpair()
+                try:
+                    debugger = object.__new__(Gdb)
+                    debugger.sock = client
+                    server.sendall(b"$" + packet + b"#" +
+                                   f"{sum(packet) % 256:02x}".encode())
+                    server.close()
+                    with self.assertRaisesRegex(EOFError, "acknowledgement") as raised:
+                        debugger.receive()
+                    self.assertIsInstance(raised.exception.__cause__, BrokenPipeError)
+                finally:
+                    client.close()
+                    server.close()
+
     def test_receives_packet_with_ack_prefix(self):
         client, server = socket.socketpair()
         try:
@@ -218,7 +235,83 @@ class DebuggerPacketTests(unittest.TestCase):
             arm_register("00", 15)
 
 
+    def test_receive_enforces_absolute_deadline_during_packet(self):
+        from unittest.mock import patch
+        client,server=socket.socketpair()
+        try:
+            debugger=object.__new__(Gdb);debugger.sock=client
+            server.sendall(b'$OK#9a')
+            with patch('tools.eos2000d.qemu_probe.time.monotonic',side_effect=[1,1.5,2,3]):
+                with self.assertRaises(socket.timeout):debugger.receive(deadline=2.5)
+        finally:
+            client.close();server.close()
+
+    def test_sampling_timeout_does_not_consume_partial_reply(self):
+        from unittest.mock import patch
+        client, server = socket.socketpair()
+        with client, server:
+            debugger = Gdb(client)
+            server.sendall(b"+$OK#9a")
+            # The stop begins before 2.5, its payload finishes afterwards.
+            with patch("tools.eos2000d.qemu_probe.time.monotonic",
+                       side_effect=[1, 2, 2.1, 3, 3, 3, 3, 3]):
+                self.assertEqual(debugger.receive(2.5, wait_for_stop=True), "OK")
+            self.assertEqual(server.recv(1), b"+")
+            self.assertIsNone(debugger.receive(0, wait_for_stop=True))
+            server.sendall(b"$O")
+            with patch("tools.eos2000d.qemu_probe.time.monotonic", side_effect=[1, 1, 6]):
+                with self.assertRaises(socket.timeout):
+                    debugger.receive(2, wait_for_stop=True)
+
+    def test_receive_rejects_oversized_packet_without_ack(self):
+        client,server=socket.socketpair()
+        try:
+            debugger=object.__new__(Gdb);debugger.sock=client
+            data=b'A'*4097
+            server.sendall(b'$'+data+b'#'+f'{sum(data)%256:02x}'.encode())
+            with self.assertRaises(ValueError):debugger.receive()
+            server.settimeout(.05)
+            with self.assertRaises(socket.timeout):server.recv(1)
+        finally:
+            client.close();server.close()
+
+    def test_receive_maximum_packet_and_next_packet(self):
+        client,server=socket.socketpair()
+        try:
+            debugger=object.__new__(Gdb);debugger.sock=client
+            data=b'A'*4096
+            server.sendall(b'$'+data+b'#'+f'{sum(data)%256:02x}'.encode()+b'$OK#9a')
+            self.assertEqual(debugger.receive(),'A'*4096)
+            self.assertEqual(debugger.receive(),'OK')
+            self.assertEqual(server.recv(2),b'++')
+        finally:
+            client.close();server.close()
+
+    def test_receive_truncated_checksum_is_disconnect(self):
+        client,server=socket.socketpair()
+        try:
+            debugger=object.__new__(Gdb);debugger.sock=client
+            server.sendall(b'$OK#9');server.shutdown(socket.SHUT_WR)
+            with self.assertRaises(EOFError):debugger.receive()
+        finally:
+            client.close();server.close()
+
+
 class QemuWorkdirTests(unittest.TestCase):
+    def test_sd_only_is_specific_to_the_updated_110_machine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepare(root, True, True, "110", sd_only=True)
+            self.assertTrue((root / "sd.img").is_file())
+            self.assertFalse((root / "cf.img").exists())
+            for firmware in ("110", "130"):
+                self.assertIn("if=ide", launch_command(root, "qemu", firmware))
+            self.assertNotIn("if=ide", launch_command(root, "qemu", "110", sd_only=True))
+            with self.assertRaises(ValueError):
+                prepare(root, True, True, "130", sd_only=True)
+            with self.assertRaises(ValueError):
+                launch_command(root, "qemu", "130", sd_only=True)
+
     def test_110_needs_canonical_rom1_and_forbids_rom0(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -1,6 +1,6 @@
 # Canon EOS 2000D / Rebel T7 Magic Lantern Port — Issue Backlog
 
-Target: Canon EOS 1500D / 2000D / Rebel T7. Firmware 1.1.0 is the verified-ROM reverse-engineering baseline; firmware 1.3.0 remains the eventual platform target and must be verified independently.
+Target: Canon EOS 1500D / 2000D / Rebel T7. Firmware 1.1.0 is the primary implementation target; firmware 1.3.0 remains a separate future port and must be verified independently.
 
 Google Docs implementation plan:
 https://docs.google.com/document/d/1N2eZxIXB4-OioaZRMp44ALhHRFKak4nZpuIrtzg7mAU/edit
@@ -9,7 +9,32 @@ https://docs.google.com/document/d/1N2eZxIXB4-OioaZRMp44ALhHRFKak4nZpuIrtzg7mAU/
 
 The existing ML2000D issues below retain their original 1.3.0 acceptance criteria. Use the analyzed 1.1.0 ROM to validate the workflow, startup hypotheses, and QEMU ROM1 path first; create/update corresponding 1.1.0 evidence before transferring any method or assumption. Never treat 1.1.0 values as proof for 1.3.0.
 
+## Primary firmware-1.1.0 work
+
+The user's camera remains on 1.1.0. Missing 1.3.0 evidence is not a dependency
+of independent 1.1.0 work. Original ML2000D acceptance criteria below remain
+unchanged.
+
+| Task | Current status | Dependencies / exit |
+|---|---|---|
+| [1.1.0 loader, reservation and minimum interfaces (#44)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44) | 🟡 Partial | [Heap and CPU checks](2000D-110/startup-frame.md) exclude the old candidate. Verify target loader, cache handoff, persistent reservation and required interfaces. |
+| [1.1.0 Canon → ML diagnostic → Canon (#45)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45) | 🟡 Partial | Paired debugger-assisted runs, temporary stack restoration, negative control and scheduler checks passed. Repeat with the verified target loader from #44. |
+| [Initial Intercom state/protocol (#41 / KI-020)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41) | 🟡 Experimental progress | Canon initialized the line, exchanged data and advanced twice. Verify the actual T7 protocol independently. |
+| KI-019 installed flash identity | 🔴 Blocked | Independent chip/controller identification; C2/25/39 remains disabled by default and experimental |
+| KI-012 optional CF backend | 🟢 Completed | Repeated SD-only and dummy-CF controls plus real 50D IDE, reset, DMA and IRQ checks in qtest. |
+
+The [1.1.0 experiments](2000D-110/reset-window.md) now reach the return from
+Canon's Startup task. #44 excludes the historical 00C80000 address because
+it overlaps the measured heap. [Two diagnostic runs](2000D-110/diagnostic.md)
+used an isolated QEMU device, ML copy and clear routines and an ARM checksum.
+The physical reservation and autonomous launch path remain unresolved.
+
 ---
+
+The [software comparison](2000D-110/software-models.md) reproduced #41's
+early handshake with three explicitly modeled IDs. For #44 it demonstrated
+a conflict at the heap end marker. For #45 the autonomous preflight runs
+before Canon reset. A resident handoff from Canon remains open.
 
 ## Milestone 0 — Repository baseline
 

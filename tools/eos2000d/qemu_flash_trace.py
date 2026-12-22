@@ -14,6 +14,13 @@ MMIO_PCS = frozenset(
      0x1D328, 0x1D330, 0x1D338, 0x1D340, 0x1D348, 0x1D350,
      0x1D358, 0x1D360, 0x1D36C, 0x1D374, 0x1D37C, 0x1D384,
      0x1D38C, 0x1D394, 0x1D39C])
+# ROM1 +0x10000 boot firmware and two short, time-multiplexed RAM routines.
+# These temporary breakpoints are removed at main entry.
+RESET_MMIO_PCS = frozenset([
+    0xFFFF00BC, 0xFFFF0124, 0xFFFF0130, 0xFFFF013C, 0xFFFF0148, 0xFFFF0154,
+    0xFFFF0204, 0xFFFF02C0, 0xFFFF02C8, 0x108, 0x114, 0x11C, 0x120, 0x12C,
+    0x130, 0x134, 0x138, 0x14C, 0x154, 0x15C, 0x164,
+])
 BANK_PCS = frozenset([0x1D554, 0x1D58C, 0x1D4E4])
 CONTEXT_PCS = frozenset([0x27C4, 0x2828, 0xB444, 0x1D3A8,
                          0xFE0C1BC0, 0xFE0C1BC4, 0x2938, 0x2B0C, 0x2CE4,
@@ -64,13 +71,20 @@ def capture(debugger, packet: str, arm_register, cpsr: int) -> dict:
     event = {"time_monotonic_ns": time.monotonic_ns(), "pc": f"0x{pc:08X}",
              "registers": [f"0x{r:08X}" for r in registers],
              "lr": f"0x{registers[14]:08X}"}
-    if pc in MMIO_PCS | BANK_PCS:
+    if pc in MMIO_PCS | BANK_PCS | RESET_MMIO_PCS:
         instruction, = struct.unpack("<I", debugger.memory(pc, 4))
         event["instruction"] = f"0x{instruction:08X}"
         event["cpsr"] = f"0x{cpsr:08X}"
         event["executed"] = condition_passed(instruction, cpsr)
         if not event["executed"]:
             event["operation"] = "skipped"
+            return event
+        # The same RAM addresses also execute non-transfer instructions
+        # while a different Canon routine occupies that range.
+        if (pc in RESET_MMIO_PCS and pc < 0x1000 and
+                instruction & 0x0C000000 != 0x04000000 and
+                instruction & 0x0E0000F0 != 0x000000B0):
+            event["operation"] = "context"
             return event
         event.update(decode_transfer(instruction, registers))
         event["instruction"] = f"0x{instruction:08X}"

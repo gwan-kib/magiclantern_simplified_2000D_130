@@ -70,3 +70,34 @@ is not automatically the public API's stack-bottom field. Linkage, CPU context,
 No `CONFIG_TASK_STRUCT_V*`, `CONFIG_TASK_ATTR_STRUCT_V*`, active stub or
 firmware-1.3.0 value is selected. Follow [post-startup.md](post-startup.md) for
 creation callers, task wait objects, IRQ observations and limitations.
+
+## Initial context and dispatch
+
+The [diagnostic pair](diagnostic.md) advances the older observations above
+for the exact 1.1.0 ROM1 only. Both runs used a new FAT16 virtual volume and
+the same opt-in models. All ranges below are hexadecimal and end-exclusive.
+
+- All 74 creation records in each run matched their descriptors and the
+  raw TCB fields. Each record at RAM 43D8 had its own pointer at offset 30.
+  The low half of the ID at offset 40 selected the observed record by
+  `141DA8 + (ID & 0xffff) * 54` using hexadecimal constants. The occupied
+  records spanned [141DFC, 143644). The observed stack ranges lay inside
+  [14B410, 1A5970), clear of the records. One base was reused after a
+  return and switch. The bounds describe these observations only.
+- At completed creation the saved SP at offset 50 points 64 bytes below
+  stack top. Each frame had the same SHA-256,
+  `5eb221d6cc75e6ec365ca37164bc70248efb5299654ca1216dc7f58649f92c70`.
+  The first word is consistent with supervisor state. The last word at
+  offset 3C identifies the dispatch routine at 41DC. The repeated middle
+  values cannot distinguish the saved general registers.
+- Both runs observed 73 dispatches. At 41DC the active task's SP equalled
+  stack top. At 41F8, SP was 16 bytes below top and R1 contained the
+  creation entry. All 64 monitored entry stops agreed with the creation
+  argument, SP and LR. A task without a monitored entry is unclassified.
+
+The [ARM syntax check](../../tools/eos2000d/lab/task_offsets.c) compares
+these observed offsets and sizes to the existing declarations in
+`src/tasks.h`. V2 matches this subset. V1 and V2 SMP fail it. This
+comparison produces no object or platform configuration. The meaning
+of every field, the context after preemption and the distinct task-attribute
+API remain open. No active variant, hook, stub or free memory is inferred.

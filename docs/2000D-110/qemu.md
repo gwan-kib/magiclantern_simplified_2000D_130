@@ -1,5 +1,15 @@
 # EOS 2000D firmware 1.1.0 QEMU execution
 
+**Later results** are in [ROM1 reset-window experiments](reset-window.md).
+The earlier direct-entry observations and environment limitations below are
+historical. The verified 1.1.0 ROM was rehashed, the emulator rebuilt and
+the controls repeated. KI-012 passed SD-only and CF regressions. The
+firmware's own initial GPIO write enabled an experimental Intercom exchange.
+Two bounded display-control runs reached the return from Startup. Hardware
+identity, T7 protocol fidelity and an autonomous ML handoff are still open.
+The [later isolated ARM diagnostic](diagnostic.md) verifies a debugger-assisted
+call, return and continued Canon activity using dedicated virtual memory.
+
 The canonical ROM1-only firmware profile has now executed locally. This is
 software emulation evidence, not a complete Canon boot or a hardware test.
 The supplied ROM0 is invalid and is never loaded or replaced.
@@ -209,3 +219,41 @@ was changed or event injected. Correct initial state remains unresolved.
 The opt-in `--task-trace --sample-interval 5` enables private observations
 and native MPU logging; `qemu_task_report.py` validates their summaries.
 No full boot, GUI, storage mount or physical identity is established.
+
+### Private debugger transport
+
+The POSIX probe passes two connected socket pairs to QEMU. This works even
+when a local listener cannot be created. There is no exposed debugger port.
+The old Unix pathname clients remain covered by a separate integration suite.
+During long task traces, a sampling deadline now applies to the start of a
+stop packet. The client finishes that packet within four seconds or fails the
+run. It prefers a natural breakpoint up to 50 ms after the sampling interval,
+then interrupts a quiet guest. An interrupt coinciding with a breakpoint
+leaves that breakpoint armed for the actual trap. Failed or incomplete runs
+are excluded from evidence.
+
+### SD-only operation for firmware 1.1.0 (KI-012)
+
+Reapply the repository patcher to the pinned emulator and rebuild. Add
+`--sd-only` to both workdir creation and the private probe to omit the
+compatibility image. Existing commands still work with a dummy CF image.
+
+```sh
+python3 -m tools.eos2000d.qemu_workdir "$WORKDIR" --firmware 110 --create-disks --sd-only
+python3 -m tools.eos2000d.qemu_probe "$WORKDIR" --binary "$QEMU" --sd-only \
+  --log-dir "$PRIVATE/sd-only" --start-main --low-vectors --flashif-trace \
+  --stop-at 0x3cbc --timeout 20 --repeat 2
+```
+
+The IDE bus still gets its normal buffers and timers. An absent backend
+cannot enqueue CF transfers or interrupts. Its wrapper reads return zero,
+consistent with the pinned empty IDE status. This is emulator behavior.
+The old binary exited during CF initialization with just an SD image.
+The rebuilt machine reaches the same flash assertion as the two-drive case.
+
+The firmware-free qtest accelerator skips loading ROM files and runs no guest
+instructions. Its regression suite checks absence across system reset, both
+DMA directions, unchanged scratch RAM, no IRQ, an explicitly attached 110
+drive, and required-drive rejection on 130 and 50D. A 50D with a real QEMU
+IDE backend transfers a 512-byte IDENTIFY block and signals both its card
+and DMA interrupts. Normal CPU execution retains the firmware load checks.

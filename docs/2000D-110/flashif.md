@@ -1,5 +1,9 @@
 # Firmware 1.1.0 FlashIF investigation
 
+See [later software experiments](software-models.md) for the three flash profiles,
+heap write observations and debugger-free preflight. This page describes
+the earlier baseline.
+
 Status: the default Startup.c line 220 assertion and physical flash identity
 remain unresolved (KI-019). The explicitly opt-in C2 25 39 experiment passes
 that comparison and advances into task activity; it does not identify the

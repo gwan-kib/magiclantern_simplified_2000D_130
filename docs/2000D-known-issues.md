@@ -7,9 +7,10 @@ Original acceptance criteria remain in the Google Doc linked from
 [the backlog](2000D-issue-backlog.md). Historical 1.3.0 requirements are not
 silently redefined as 1.1.0 requirements.
 
-**Result: 4 completed, 1 ready/fixable, 14 blocked.** No camera-ready payload.
-The only remaining software-only KI item is KI-012; completing its backend
-refactor requires a working QEMU build/runtime unavailable in this session.
+**Current audit of the original 19 items** — five complete and fourteen
+blocked. KI-020 is tracked separately. The emulator now advances through
+Intercom with the ROM1 reset window, but the real T7 protocol is unverified.
+See the [paired controls and experiments](2000D-110/reset-window.md).
 
 ## Classification and exact remaining dependencies
 
@@ -26,7 +27,7 @@ refactor requires a working QEMU build/runtime unavailable in this session.
 | KI-009 Updater-to-raw transformation | Blocked | 🔴 Blocked. Exact 1.3.0 input artifact and verified extraction/dump provenance are missing. The 1.1.0 raw-ROM path is independently documented. | No for the original issue. |
 | KI-010 Provisional emulator parameters | Blocked | 🔴 Blocked. Exact-target evidence for required RAM, timers/interrupts, MPU, RTC and other model fields; experimental progress is not physical confirmation. | Partially supports separate 1.1.0 analysis; cannot establish physical behavior or 1.3.0 fields. |
 | KI-011 1.3.0 ROM bank mapping | Blocked | 🔴 Blocked. Verified 1.3.0 bank/alias evidence. Existing ROM1-only 1.1.0 profile works experimentally; supplied ROM0 is invalid and must not be loaded. | No for 1.3.0; a valid bootloader/reset dump could help the separate 1.1.0 reset problem. |
-| KI-012 Dummy CF backend | Fixable now | 🟡 Ready / Fixable. Existing documented dummy-CF workaround reaches the limited init-entry milestone in saved traces, but full Phase 3 is not proven. Optional-backend refactor is not completed: common initialization and IDE/CF I/O/DMA/IRQ paths must all tolerate absence, while CF cameras retain their behavior. Requires fresh QEMU builds and paired SD-only/CF regression runs, blocked here by unavailable build dependencies. No backend response was fabricated. | No dump needed for the generic refactor; verified ROM1 already exists for runtime comparison. |
+| KI-012 Dummy CF backend | Fixable now | 🟢 Completed. Optional CF for the 110 machine, paired SD-only and dummy-CF controls, plus 50D reset, identify, DMA and two interrupt paths on pinned QEMU. | No new dump needed. |
 | KI-013 Authoritative loader smoke markers | Blocked (software validation defect fixable) | 🔴 Blocked overall. This pass rejects truncated RAM reads and incomplete/malformed copy evidence. Full issue still needs verified 2000D.130 Canon → ML → Canon execution; the nine 1.1.0 init-entry stops are a narrower contract. | No; a dump alone does not provide verified loader/payload execution. |
 | KI-014 Executable hardware-test protocol | Blocked | 🔴 Blocked. Verified diagnostic, exact non-QEMU binary hash, measured abort bound and physical rescue/boot evidence. | Not sufficient; runtime and hardware gates remain. |
 | KI-015 Core API integration | Blocked | 🔴 Blocked. Exact-target stubs/calling conventions, focused runtime tests, memory validation and repeated hardware stability. | Not sufficient; 1.3.0 evidence and hardware testing remain. |
@@ -117,23 +118,33 @@ For each saved report, `qemu_smoke.py --probe-report <result.json>` invokes the
 same checker used in the offline replay. Private logs, firmware bytes and
 disassembly are excluded from this repository.
 
+## Newer software-only results
+
+[Three flash profiles and the debugger-free experiment](2000D-110/software-models.md)
+show that all three IDs reach the same controller milestone. Running an
+ARM preflight before reset works without the extra virtual memory device.
+Canon repeatedly writes to its heap end marker afterward. Keep KI-019,
+KI-020, #44 and #45 open. No hardware changes or tests are planned here.
+
 ## Next task and project distance
 
-Restore a usable QEMU build environment, rerun the unchanged baseline plus
-the C2 experiment, and finish KI-012's optional-backend refactor with paired
-regression runs. Separately obtain independent flash/controller and bootloader
-evidence for KI-019. The existing verified 1.1.0 ROM is already available;
-requesting another identical dump is not the next prerequisite.
+The rebuilt emulator and rehashed private ROM advanced through the six
+Startup dispatches twice. The 00C80000 lead overlaps Canon's allocated
+pool. The [isolated ARM experiment](2000D-110/diagnostic.md) has since
+reproduced a debugger-assisted diagnostic and return twice. #44 still needs
+a target reservation and loader. #45 must repeat the continuation with that
+path. Independent chip evidence remains necessary for KI-019.
+Another identical 1.1.0 dump would not address these gaps.
 
-Experimental task startup is established; Canon → ML → Canon execution,
-full Canon startup, physical minimal boot and a usable ML menu are not.
+The new test uses temporary virtual RAM and a debugger. Full Canon startup,
+autonomous ML boot and a usable ML menu remain unverified.
 Issue counts measure this tracker, not percentage completion of the port.
 No camera, SD card, boot flag, FIR, Canon instruction, ML payload or active
 2000D hardware constant was changed during this pass.
 
 AI provenance: Codex authored these tooling fixes, tests and audit notes.
 
-## Post-startup follow-up: KI-020 — initial Intercom request has no MREQ edge
+## KI-020 — original direct-entry failure
 
 **Open; QEMU + Experiment.** [Issue #41](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41)
 is separate from KI-019. Two 120-second runs create/enter all ten tasks and
@@ -155,5 +166,14 @@ structure variant, or prove Canon/ML/GUI boot. KI-020 is now appended as
 blocked in the [external Known Issues tab](https://docs.google.com/document/d/1N2eZxIXB4-OioaZRMp44ALhHRFKak4nZpuIrtzg7mAU/edit?tab=t.1ov6ghiz2a7f),
 with issue #41 and PR #42 links. Connector readback verified the finding,
 experimental classification and exit criterion; the existing tab structure,
-content and formatting were preserved. KI-019 remains open and PR #42 remains
-unmerged. The former document-append blocker is resolved.
+content and formatting were preserved. KI-019 remains open. PR #42 was subsequently merged.
+
+## KI-020 follow-up under the optional ROM1 mapping
+
+Canon's own earlier idle write at 0010297C produces a real falling edge
+on the later request. Two bounded trials observed transmit, generic upstream
+reply, FE0C3A10 completion, mask clearing and later Startup dispatches.
+The missing-edge explanation is resolved experimentally. The actual T7
+protocol still needs corroboration. The [evidence and reproduction
+steps](2000D-110/reset-window.md) also track the high pool, JPEG and
+display hypotheses. No hardware identity or boot claim follows.

@@ -37,7 +37,14 @@ def validate_roms(root: Path, firmware: str) -> list[str]:
     return errors
 
 
-def prepare(root: Path, create: bool, create_disks: bool, firmware: str = FIRMWARE) -> list[str]:
+def check_storage(firmware: str, sd_only: bool) -> None:
+    if sd_only and firmware != "110":
+        raise ValueError("--sd-only requires firmware 110 and the updated EOS patch")
+
+
+def prepare(root: Path, create: bool, create_disks: bool, firmware: str = FIRMWARE,
+            sd_only: bool = False) -> list[str]:
+    check_storage(firmware, sd_only)
     cam = camera_dir(root, firmware)
     messages: list[str] = []
 
@@ -48,6 +55,8 @@ def prepare(root: Path, create: bool, create_disks: bool, firmware: str = FIRMWA
     if create_disks:
         root.mkdir(parents=True, exist_ok=True)
         for name, size in (("sd.img", 64 * 1024 * 1024), ("cf.img", 16 * 1024 * 1024)):
+            if sd_only and name == "cf.img":
+                continue
             path = root / name
             if not path.exists():
                 with path.open("wb") as handle:
@@ -65,17 +74,20 @@ def prepare(root: Path, create: bool, create_disks: bool, firmware: str = FIRMWA
 
 
 def launch_command(root: Path, qemu_binary: str, firmware: str = FIRMWARE,
-                   start_main: bool = False, low_vectors: bool = False) -> str:
+                   start_main: bool = False, low_vectors: bool = False,
+                   sd_only: bool = False) -> str:
+    check_storage(firmware, sd_only)
     camera_dir(root, firmware)  # Validate selector even without directory creation.
     if start_main and firmware != "110":
         raise ValueError("direct main-entry experiment is available only for firmware 110")
     if low_vectors and not start_main:
         raise ValueError("low-vector experiment requires direct main entry")
+    cf_drive = "" if sd_only else f'-drive file="{root / "cf.img"}",if=ide,format=raw '
     selector = firmware + (";start=main" if start_main else "") + (";vectors=low" if low_vectors else "")
     return (
         f'QEMU_EOS_WORKDIR="{root}" "{qemu_binary}" '
         f'-M "2000D,firmware={selector}" '
-        f'-drive file="{root / "cf.img"}",if=ide,format=raw '
+        f'{cf_drive}'
         f'-drive file="{root / "sd.img"}",if=sd,format=raw '
         '-serial stdio -display none -d io,int'
     )
@@ -90,6 +102,7 @@ def main() -> int:
         default=Path(os.environ.get("QEMU_EOS_WORKDIR", ".")),
     )
     parser.add_argument("--create", action="store_true")
+    parser.add_argument("--sd-only", action="store_true", help="omit dummy CF for the patched 110 model")
     parser.add_argument("--firmware", choices=["110", "130"], default=FIRMWARE)
     parser.add_argument("--start-main", action="store_true", help="110 only: bypass the absent reset bootloader")
     parser.add_argument("--low-vectors", action="store_true", help="opt-in 110 direct-entry bootloader-state experiment")
@@ -106,7 +119,9 @@ def main() -> int:
         parser.error("--start-main requires --firmware 110")
     if args.low_vectors and not args.start_main:
         parser.error("--low-vectors requires --start-main")
-    messages = prepare(args.root, args.create, args.create_disks, args.firmware)
+    if args.sd_only and args.firmware != "110":
+        parser.error("--sd-only requires --firmware 110")
+    messages = prepare(args.root, args.create, args.create_disks, args.firmware, args.sd_only)
     for message in messages:
         print(message)
 
@@ -114,7 +129,7 @@ def main() -> int:
 
     if args.command:
         print("\nProvisional launch command:")
-        print(launch_command(args.root, args.qemu_binary, args.firmware, args.start_main, args.low_vectors))
+        print(launch_command(args.root, args.qemu_binary, args.firmware, args.start_main, args.low_vectors, args.sd_only))
 
     if errors:
         for error in errors:
