@@ -41,7 +41,31 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def check_stops(result):
+# R0 at the instruction boundary, in execution order. The last value
+# survives the write, it is not an independent readback. See startup-frame.md.
+CONTROL_STOPS = (
+    (0xFFFF0B30, 0x00002078), (0xFFFF0B50, 0xC000307D),
+    (0xFFFF00D0, 0xC000307C), (0xFFFF00D4, 0xC004307C),
+    (0xFFFF00E4, 0xC004307C), (0xFFFF00E8, 0xC005307C),
+    (0xFFFF0114, 0xC005307C), (0xFFFF0118, 0xC005107C),
+    (0xFFFF011C, 0xC005107C),
+)
+
+
+def check_controls(stages):
+    pcs = [f"0x{pc:08X}" for pc, _ in CONTROL_STOPS]
+    require([s["pc"] for s in stages if s["pc"] in pcs] == pcs,
+            "missing, repeated or reordered control stop")
+    for s, (pc, value) in zip(stages[2:], CONTROL_STOPS):
+        regs = s.get("registers")
+        require(s["pc"] == f"0x{pc:08X}" and isinstance(regs, str) and
+                re.findall(r"\bR00=(\S+)", regs.upper()) == [f"{value:08X}"] and
+                (pc != 0xFFFF0114 or re.findall(r"\bR01=(\S+)", regs.upper()) == ["FFFFDFFF"]),
+                "unexpected system control transition")
+    return pcs
+
+
+def check_stops(result, *, control_registers=False):
     ok, reason = check_startup_report(result)
     require(ok, reason)
     require(result.get("firmware") == "110" and result.get("mode") == "reset-window" and
@@ -50,6 +74,8 @@ def check_stops(result):
             "unverified reset mapping or copied GPIO code")
     expected = [f"0x{x:08X}" for x in RESET_STOPS] + list(STARTUP_110_PCS)
     stages = result["stages"]
+    if control_registers:
+        expected[2:2] = check_controls(stages)
     require([s["pc"] for s in stages[:len(expected)]] == expected,
             "missing or reordered reset / main entry stops")
     for s in stages:
@@ -347,24 +373,30 @@ LAB_STOPS = ("lab_start", "ml_loader", "diagnostic_entry", "diagnostic_done", "l
 COPY_CRC = 0x6B98C421  # Independently checked over the exact 315804-byte copy.
 
 
-def check_diagnostic(result, expected_digest):
+def check_diagnostic(result, expected_digest, lab_case="minimal"):
     """Bind the full scheduler report to an executed, successful minimal image."""
     record = result.get("lab")
-    require(isinstance(record, dict) and isinstance(expected_digest, str) and
+    require(lab_case in ("minimal", "frame") and isinstance(record, dict) and
+            isinstance(expected_digest, str) and
             re.fullmatch(r"[0-9a-f]{64}", expected_digest) and
-            record.get("sha256") == expected_digest and record.get("case") == "minimal" and
+            record.get("sha256") == expected_digest and record.get("case") == lab_case and
             record.get("rejected") is False and record.get("stages") == [*LAB_STOPS, "cstart"] and
             record.get("crc32") == COPY_CRC and type(record.get("checks")) is int and
             record["checks"] == 0, "missing or inconsistent diagnostic evidence")
+    if lab_case == "frame":
+        from . import startup_frame
+        startup_frame.check(record.get("frame"))
+    else:
+        require("frame" not in record, "unexpected startup frame")
     command = result["command"]
     require(command.count("-device") == 1 and command[-2] == "-device" and
             re.fullmatch(r"loader,file=(?:[^,]|,,)+/lab[.]img,addr=0x70001000,force-raw=on", command[-1]),
             "wrong or ambiguous test device")
 
 
-def check_run(directory, repeat, *, lab_hash=None):
+def check_run(directory, repeat, *, lab_hash=None, lab_case="minimal", control_registers=False):
     result = json.loads((directory / "result.json").read_text())
-    by_pc = check_stops(result)
+    by_pc = check_stops(result, control_registers=control_registers)
     require(type(result.get("repeat")) is int and result["repeat"] == repeat,
             "unexpected repeat index")
     require(result.get("sd_only") is True, "expected SD-only run")
@@ -373,6 +405,9 @@ def check_run(directory, repeat, *, lab_hash=None):
     display = result.get("experimental_display", False)
     require(type(display) is bool and (not display or jpeg), "invalid display flag")
     flash = result.get("experimental_flash_id")
+    if control_registers:
+        require(flash is None and lab_hash is None and result.get("stop_address") == "0x00003CBC",
+                "system control observations require the unmodified reset-window baseline")
     require(type(ram) is bool and type(jpeg) is bool and (not jpeg or ram) and
             flash in (None, "c22539") and (not ram or flash), "invalid experiment flags")
     selector = "2000D,firmware=110;reset-window=rom1"
@@ -386,7 +421,7 @@ def check_run(directory, repeat, *, lab_hash=None):
         selector += ";display=control"
     if lab_hash is not None:
         require(display, "lab without display experiment")
-        check_diagnostic(result, lab_hash)
+        check_diagnostic(result, lab_hash, lab_case)
         selector += ";ml-lab=1"
     else:
         require("lab" not in result and "-device" not in result["command"],
@@ -407,6 +442,9 @@ def check_run(directory, repeat, *, lab_hash=None):
                 m["address"] == "0xC022D0C4" and m["operation"] == "write" and
                 m["value"] == 0x93D800 for m in mmio), "missing boot firmware idle write")
     summary = dict(machine=selector, flash_transfers=coverage, classification="QEMU + Experiment")
+    if control_registers:
+        summary["system_control"] = dict(requested="0xC000307D", readback="0xC000307C",
+                                        stops=len(CONTROL_STOPS))
     if not flash:
         check_assertion(result, "./Startup/Startup.c", 220)
         return dict(summary, outcome="unidentified flash reached Startup.c line 220")
@@ -417,6 +455,9 @@ def check_run(directory, repeat, *, lab_hash=None):
     check_handshake(events)
     summary["created"] = check_stacks(events)
     if lab_hash is not None:
+        if lab_case == "frame":
+            from .heap_lifetime import check_lifetime
+            summary["heap"] = check_lifetime(result)
         summary["dispatches"] = check_initial_contexts(events)
         summary["post_startup_ticks"] = check_startup_return(events)
         require(summary["post_startup_ticks"] == result.get("post_startup_ticks") == 32,
@@ -434,7 +475,7 @@ def check_run(directory, repeat, *, lab_hash=None):
     return dict(summary, outcome=outcome)
 
 
-def check_pair(root, *, lab_hash=None):
+def check_pair(root, *, lab_hash=None, lab_case="minimal", control_registers=False):
     paths = [root / f"reset-window-{i}" for i in (1, 2)]
     require(not (paths[0] / "result.json").samefile(paths[1] / "result.json"),
             "same capture supplied twice")
@@ -446,7 +487,8 @@ def check_pair(root, *, lab_hash=None):
             require(type(stamp) is int and stamp > 0, "invalid first timestamp")
             stamps.append(stamp)
     require(stamps[0] != stamps[1], "same flash trace supplied twice")
-    runs = [check_run(directory, n, lab_hash=lab_hash) for n, directory in enumerate(paths, 1)]
+    runs = [check_run(directory, n, lab_hash=lab_hash, lab_case=lab_case,
+                      control_registers=control_registers) for n, directory in enumerate(paths, 1)]
     for key in ("machine", "outcome"):
         require(runs[0][key] == runs[1][key], "paired experiments disagree")
     return runs
@@ -455,9 +497,11 @@ def check_pair(root, *, lab_hash=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="private parent of reset-window-1 and reset-window-2")
+    parser.add_argument("--control-registers", action="store_true",
+                        help="require all nine extra reset-window CPU control observations")
     args = parser.parse_args()
     try:
-        print(json.dumps(check_pair(args.root), indent=2))
+        print(json.dumps(check_pair(args.root, control_registers=args.control_registers), indent=2))
     except (ValueError, OSError, TypeError, KeyError, IndexError, AttributeError, struct.error) as error:
         parser.error(str(error))
 

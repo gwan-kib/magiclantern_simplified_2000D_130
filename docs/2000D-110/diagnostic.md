@@ -6,6 +6,10 @@ QEMU supplied a separate memory region. This establishes an offline test
 for the diagnostic and its return. The camera still lacks a verified way
 to launch or reserve memory for Magic Lantern. No camera install is available.
 
+For the later `--startup-frame` variant, heap controls and newer stills
+suite, see [startup memory tests](startup-frame.md). The measurements
+below describe the original isolated variant.
+
 ## What ran
 
 The [runner](../../tools/eos2000d/qemu_lab.py) builds a temporary image
@@ -102,8 +106,8 @@ IRQ, dispatch, callback, queues and file system. Add `--trace` as shown for
 the full return and scheduler check, bounded at 360 seconds per extended run.
 To include the separate photography checks, also pass `--stills "$STILLS"`
 with STILLS pointing to a checkout of the companion tree
-`66cda17ec52a5d44db35865c3ad429366cc26ed1`. Only files from that exact
-Git tree are used. The optional code is never distributed with this port.
+`66cda17ec52a5d44db35865c3ad429366cc26ed1`. The runner also accepts the [newer pinned tree](startup-frame.md).
+Each run reads only the selected Git objects. The optional code is never distributed with this port.
 
 | Local test image | SHA-256 |
 |---|---|

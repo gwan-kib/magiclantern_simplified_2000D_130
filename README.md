@@ -13,10 +13,14 @@ Firmware 1.3.0 remains a separate, unverified platform target.
 
 - The user's EOS 2000D / Rebel T7 reports **1.1.0**; the supplied rescue log
   records model ID `0x432`, and ROM1 matches the committed integrity manifest.
+- [Physical USB observations](docs/2000D-110/usb-observations.md) cover four JPEG transfers. The Windows firmware prefix remains unverified. Loader and recovery checks remain open.
 - Nine ordered startup stages and the 315,804-byte RAM copy have been measured
   in QEMU. The optional C2 25 39 identity remains **QEMU / Experiment**;
   physical flash identity, complete Canon boot and autonomous ML startup
   remain unverified.
+- [Startup memory tests](docs/2000D-110/startup-frame.md) verified temporary
+  stack use and restoration in QEMU. Canon immediately reused the stack.
+  The proposed address `00C80000` belongs to Canon's allocator in every snapshot.
 - The [isolated ARM diagnostic](docs/2000D-110/diagnostic.md) ran twice
   on the emulated Canon processor. After the debugger-assisted call, Canon
   returned from Startup and delivered 32 further timer interrupts in each

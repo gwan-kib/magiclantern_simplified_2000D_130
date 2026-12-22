@@ -258,6 +258,7 @@ def probe(args, repeat: int) -> dict:
     }
     task_trace = getattr(args, "task_trace", False)
     trace_limit = getattr(args, "trace_limit", None)
+    memory_observer = getattr(args, "memory_observer", None)
     sample_interval = getattr(args, "sample_interval", 0)
     debugger = monitor = process = None
     with debugger_channels() as (options, peers, qmp, rsp):
@@ -404,6 +405,8 @@ def probe(args, repeat: int) -> dict:
                             result["lab"] = lab.run(debugger, monitor, result, packet)
                             if result["lab"]["rejected"]:
                                 break
+                    if memory_observer is not None:
+                        memory_observer(debugger, pc, packet, result)
                     if pc in args.stop_at or (task_trace and pc == 0x3CBC):
                         result["stop_address"] = f"0x{pc:08X}"
                         if pc == 0x3CBC:

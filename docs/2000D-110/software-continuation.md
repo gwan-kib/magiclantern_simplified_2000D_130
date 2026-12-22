@@ -10,6 +10,9 @@ identity, T7 protocol fidelity and an autonomous ML handoff are still open.
 The [later isolated ARM diagnostic](diagnostic.md) verifies a debugger-assisted
 call, return and continued Canon activity using dedicated virtual memory.
 
+The [startup memory comparison](startup-frame.md) checks temporary data,
+Canon heap ownership and the CPU model against separate controls.
+
 ## Scope and chronology
 
 The user's Canon EOS 2000D / Rebel T7 remains on firmware **1.1.0**, the primary

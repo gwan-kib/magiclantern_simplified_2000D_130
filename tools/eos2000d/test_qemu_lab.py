@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 import zlib
 
-from . import qemu_lab as lab
+from . import qemu_lab as lab, startup_frame as frame
 from . import qemu_reset_report as report
 from .qemu_task_trace import initial_frame
 
@@ -69,6 +69,128 @@ class LabSafetyTests(unittest.TestCase):
                 lab.check_copy(source, body, data, corrupt)
         with self.assertRaises(ValueError):
             lab.check_guards(lambda addr, n: b"x" + lab.POISON*(n-1))
+
+    def test_early_stack_integrity_and_reuse(self):
+        fresh = frame.PAINT
+        used = bytearray(fresh)
+        used[frame.TABLE-frame.START:frame.TABLE_END-frame.START] = bytes(1024)
+        used[-8:] = b"12345678"
+        first = frame.observe(used, 0xff8, filled=False)
+        for i in (0, frame.TABLE-frame.START-1, frame.TABLE_END-frame.START,
+                  frame.STACK-frame.START-1, frame.STACK-frame.START, 256):
+            bad = used.copy()
+            bad[i] ^= 1
+            with self.assertRaises(ValueError):
+                frame.observe(bad, 0xff8, filled=False)
+        for sp in (True, 0xc00, 0xff4, 0x1000, 0xff0):
+            with self.assertRaises(ValueError):
+                frame.observe(used, sp, filled=False)
+        with self.assertRaises(ValueError):
+            frame.observe(used, 0xff8, filled=True)
+        used[frame.TABLE-frame.START:frame.TABLE_END-frame.START] = frame.crc_table()
+        second = frame.observe(used, 0xff8, filled=True)
+        with self.assertRaises(ValueError):
+            frame.reuse(fresh, 0xf80, 0xf84, 0x78, 0x100100)
+        saved = fresh[:-4] + struct.pack("<I", 0x100100)
+        reuse = frame.reuse(saved, 0xf80, 0xf84, 0x78, 0x100100)
+        record = dict(before=frame.digest(fresh), after=frame.digest(fresh),
+                      cleared=first, populated=second, reuse=reuse)
+        frame.check(record)
+        for key in record:
+            with self.assertRaises(ValueError):
+                frame.check(dict(record, **{key: None}))
+
+    def test_heap_aliases_and_unknown_gaps(self):
+        from .heap_lifetime import conflicts
+        task = dict(operation="created-tcb", created=dict(pointer="0x141dfc",
+                    stack_base="0x14b410", stack_size=1024))
+        for base in (0, 0x40000000):
+            for addr, word in ((0, "startup"), (0xc80000, "heap"), (0x141dfc, "record"),
+                               (0x14b410, "stack"), (0x15400000, "pool"),
+                               (0x1ffe0000, "LV_WORK"), (0x100000, "reset")):
+                result = conflicts(base+addr, base+addr+1, report.POOL_LISTS, [task])
+                self.assertIn(word, " ".join(result["conflicts"]))
+                self.assertFalse(result["reserved_for_ml"])
+            self.assertEqual(conflicts(base+0xd00000, base+0xd00001, report.POOL_LISTS, []),
+                             dict(conflicts=[], reserved_for_ml=False))
+        for lo, hi in ((0, 0), (True, 2), (0x1fffffff, 0x40000001), (0x70000000, 0x70000010)):
+            with self.assertRaises(ValueError):
+                conflicts(lo, hi, {}, [])
+
+    def test_bounded_heap_walk_and_replay(self):
+        from . import heap_lifetime as heap
+        base, first, last = heap.BASE, heap.FIRST, heap.LAST
+        total, available = heap.END-base, last-first
+        data = {
+            0x35858: [base], base+0x1c: [total, available],
+            base: [base,base,0], base+12: [last,first,0],
+            first: [base+12,last,available], last: [first,base+12,1],
+        }
+        def read(address, size):
+            return struct.pack("<"+"I"*len(data[address]), *data[address])
+        def capture():
+            return heap.capture(read, heap.STOPS[0])
+        initial = capture()
+        self.assertEqual(heap.verify(initial)["allocated"], 0)
+        for addr in (first, first+1, base+8, last+4, 0xc0220000):
+            data[first][1] = addr
+            with self.assertRaises(ValueError):
+                capture()
+        data[first][1] = last
+        with self.assertRaises(ValueError):
+            heap.capture(lambda a, size: read(a,size)[:-1], heap.STOPS[0])
+        data[base] = [first,first,0]
+        data[first] = [base,base,32]
+        data[base+12][1] = first+32
+        data[base+0x1c][1] -= 32
+        data[first+32] = [base+12,last,available-32+1]
+        data[last][0] = first+32
+        second = capture()
+        result = dict(stages=[dict(pc=f"0x{p:08X}") for p in heap.STOPS],
+                      heap_lifetime=[initial, *(dict(second, pc=p) for p in heap.STOPS[1:])])
+        self.assertEqual(heap.check_lifetime(result)[-1]["candidate"], "free list")
+        band = dict(before="untouched", reuse="saved LR")
+        control = dict(result, repeat=1, command=["qemu"], control_frame=band)
+        diagnostic = dict(result, repeat=1, lab={"frame": band})
+        heap.compare_control(control, diagnostic)
+        for change in (dict(repeat=2), dict(command=["qemu", "-device"]),
+                       dict(lab={}), dict(control_frame=dict(band, reuse="other"))):
+            with self.assertRaises(ValueError):
+                heap.compare_control(dict(control, **change), diagnostic)
+        other = dict(initial, rings=[[entry.copy() for entry in ring] for ring in initial["rings"]])
+        other["rings"][1][1][-1] ^= 1
+        with self.assertRaisesRegex(ValueError, "initial heap differs"):
+            heap.compare_control(dict(control, heap_lifetime=[other, *result["heap_lifetime"][1:]]),
+                                 diagnostic)
+        result["stages"].reverse()
+        with self.assertRaises(ValueError):
+            heap.check_lifetime(result)
+        for addr, index, value in ((base,0,last),(first,2,28),(first,2,36),(last,2,0),
+                                   (first+32,0,base),(base+0x1c,1,available)):
+            old = data[addr][index]
+            data[addr][index] = value
+            with self.assertRaises(ValueError):
+                capture()
+            data[addr][index] = old
+
+    def test_passive_startup_observer(self):
+        debugger = Mock()
+        data = frame.PAINT
+        debugger.memory.side_effect = lambda a, n: data[a-frame.START:a-frame.START+n]
+        def observe(pc, sp, observed):
+            regs = [0xf84, 0x78] + [0]*11 + [sp, 0x100100, pc]
+            lab.observe_memory(debugger, pc, struct.pack("<16I", *regs).hex(), observed)
+        with self.assertRaises(ValueError):
+            observe(lab.RESUME, 0xff8, {})
+        observed = {}
+        observe(lab.RESUME, frame.TOP, observed)
+        with self.assertRaises(ValueError):
+            observe(0xfe0c3a6c, 0xf80, observed)
+        data = data[:-4] + struct.pack("<I", 0x100100)
+        observe(0xfe0c3a6c, 0xf80, observed)
+        self.assertEqual(observed, dict(control_frame=dict(before=frame.digest(frame.PAINT),
+                                                          reuse=frame.digest(data))))
+        debugger.command.assert_not_called()
 
     def test_frame_read_bounds(self):
         debugger = Mock()
@@ -160,7 +282,7 @@ class LabExecutionTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("static assertion failed", result.stderr)
 
-    def execute(self, case):
+    def execute(self, case, damage=None):
         import unicorn as uc
         from unicorn import arm_const as arm
 
@@ -174,12 +296,31 @@ class LabExecutionTests(unittest.TestCase):
             data = (bytes(range(256))*1234)[:315804]
             machine.mem_map(0, 0x85000, uc.UC_PROT_READ)
             machine.mem_write(0x1900, data)
+            writes = []
+            if case == "frame":
+                machine.mem_protect(0, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+                machine.mem_write(frame.START, frame.PAINT)
+                if damage == "paint":
+                    machine.mem_write(frame.STACK, b"x")
+                def monitor(emu, access, addr, size, value, context):
+                    writes.append((addr, addr+size))
+                machine.hook_add(uc.UC_HOOK_MEM_WRITE, monitor, begin=0, end=4095)
             machine.mem_map(lab.RESUME & ~4095, 4096, uc.UC_PROT_EXEC)
             registers = [getattr(arm, "UC_ARM_REG_R%d" % i) for i in range(13)]
             registers += [arm.UC_ARM_REG_SP, arm.UC_ARM_REG_LR, arm.UC_ARM_REG_CPSR]
             machine.reg_write(arm.UC_ARM_REG_CPSR, 0x600000D3)
             for i, reg in enumerate(registers[:-1]):
                 machine.reg_write(reg, 0x1000 if i == 13 else 0xf0f00001+i)
+            if damage == "mask":
+                machine.reg_write(arm.UC_ARM_REG_CPSR, 0x60000053)
+            if damage == "sp":
+                machine.reg_write(arm.UC_ARM_REG_SP, 0xff8)
+            if damage:
+                machine.emu_start(sym["lab_start"], sym["lab_rejected"], count=20000)
+                self.assertEqual(machine.reg_read(arm.UC_ARM_REG_PC), sym["lab_rejected"])
+                self.assertFalse(writes)
+                self.assertEqual(machine.mem_read(sym["mailbox"], 16), lab.POISON*16)
+                return
             before = [machine.reg_read(r) for r in registers]
             short = case == "short"
             sequence = (lab.STOPS[:2]+("lab_rejected",) if short else lab.STOPS)
@@ -193,6 +334,14 @@ class LabExecutionTests(unittest.TestCase):
                     body = machine.mem_read(lab.BODY, sym["_body_end"]-lab.BODY)
                     bss = machine.mem_read(sym["_bss_start"], sym["_bss_end"]-sym["_bss_start"])
                     lab.check_copy(test.image[4096:], body, bss, short)
+                if case == "frame" and name in ("diagnostic_entry", "diagnostic_done"):
+                    frame.observe(machine.mem_read(frame.START, len(frame.PAINT)),
+                                  machine.reg_read(arm.UC_ARM_REG_SP), filled=name == "diagnostic_done")
+            if case == "frame":
+                self.assertTrue(writes)
+                self.assertTrue(all((frame.TABLE <= lo < hi <= frame.TABLE_END) or
+                                    (frame.STACK <= lo < hi <= frame.TOP) for lo, hi in writes))
+                self.assertEqual(machine.mem_read(frame.START, len(frame.PAINT)), frame.PAINT)
             lab.check_guards(machine.mem_read)
             self.assertEqual(data, machine.mem_read(0x1900, len(data)))
             mailbox = machine.mem_read(sym["mailbox"], 16)
@@ -202,6 +351,12 @@ class LabExecutionTests(unittest.TestCase):
                 self.assertEqual(before, [machine.reg_read(r) for r in registers])
                 self.assertEqual(struct.unpack("<4I", mailbox), (2, zlib.crc32(data), 0, 0))
             return hashlib.sha256(test.image).hexdigest()
+
+    def test_transient_stack_and_guest_rejections(self):
+        self.execute("frame")
+        for damage in ("paint", "mask", "sp"):
+            with self.subTest(damage=damage):
+                self.execute("frame", damage)
 
     def test_relocation_crc_and_register_return(self):
         self.assertNotEqual(self.execute("minimal"), self.execute("short"))

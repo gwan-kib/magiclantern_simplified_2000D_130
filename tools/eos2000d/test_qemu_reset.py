@@ -12,6 +12,20 @@ from .qemu_probe import compare_window, resource_list
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_control_register_transitions(self):
+        rows = [dict(pc="reset"), dict(pc="setup")]
+        rows += [dict(pc=f"0x{pc:08X}", registers=f"R00={r:08x} R01=ffffdfff")
+                 for pc, r in report.CONTROL_STOPS]
+        self.assertEqual(len(report.check_controls(rows)), 9)
+        for i in range(2, len(rows)):
+            for altered in ([], [rows[i]] * 2, [dict(rows[i], registers="R00=00000000")]):
+                with self.subTest(i=i), self.assertRaises(ValueError):
+                    report.check_controls(rows[:i] + altered + rows[i+1:])
+        for i, bad in ((4, "R00=c000307d"), (8, "R00=c005307c R01=ffffffff"),
+                       (4, "R00=c000307c R00=c000307d")):
+            with self.assertRaises(ValueError):
+                report.check_controls(rows[:i] + [dict(rows[i], registers=bad)] + rows[i+1:])
+
     def test_full_window(self):
         data = bytes(range(256)) * 5
         base = (1 << 32) - len(data)

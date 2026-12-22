@@ -17,8 +17,8 @@ unchanged.
 
 | Task | Current status | Dependencies / exit |
 |---|---|---|
-| [1.1.0 loader, reservation and minimum interfaces (#44)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44) | Open; partially actionable | Existing canonical ROM and private analysis/runtime access; verified exact-target loader, safe reservation, required interfaces and identity guards |
-| [1.1.0 Canon → ML diagnostic → Canon (#45)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45) | 🟡 Partial | Paired debugger-assisted diagnostic, failure control and scheduler checks passed. Repeat with the verified target loader from #44. |
+| [1.1.0 loader, reservation and minimum interfaces (#44)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44) | 🟡 Partial | [Heap and CPU checks](2000D-110/startup-frame.md) exclude the old candidate. Verify target loader, cache handoff, persistent reservation and required interfaces. |
+| [1.1.0 Canon → ML diagnostic → Canon (#45)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45) | 🟡 Partial | Paired debugger-assisted runs, temporary stack restoration, negative control and scheduler checks passed. Repeat with the verified target loader from #44. |
 | [Initial Intercom state/protocol (#41 / KI-020)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41) | 🟡 Experimental progress | Canon initialized the line, exchanged data and advanced twice. Verify the actual T7 protocol independently. |
 | KI-019 installed flash identity | 🔴 Blocked | Independent chip/controller identification; C2/25/39 remains disabled by default and experimental |
 | KI-012 optional CF backend | 🟢 Completed | Repeated SD-only and dummy-CF controls plus real 50D IDE, reset, DMA and IRQ checks in qtest. |

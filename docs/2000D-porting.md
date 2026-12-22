@@ -14,6 +14,11 @@ copy, BSS clear, CRC, register return and subsequent Canon scheduling on a
 dedicated emulator memory device. The debugger supplies the initial call.
 A target loader, a real RAM reservation and camera service bindings remain open.
 
+The [startup frame experiment](2000D-110/startup-frame.md) checks temporary
+data use against runs without the diagnostic. Keep the stack, the full Canon
+heap and their experimental aliases excluded from resident allocations.
+The CPU model also masks a requested system control bit during reset.
+
 ## Target
 
 This port targets the same camera family sold as:
