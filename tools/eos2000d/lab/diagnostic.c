@@ -29,10 +29,17 @@ __attribute__((noinline)) void diagnostic_done(void)
 
 __attribute__((noinline)) void diagnostic_entry(void)
 {
+#ifdef POWERON_TEST
+    /* Canon has not started yet. Only checksum our relocated fixture. */
+    crc32_init();
+    mailbox[1] = crc32(_body, (uintptr_t)_body_end - (uintptr_t)_body,
+                       CRC32_DEFAULT_SEED) ^ 0xffffffff;
+#else
     /* Read only the canonical copied range from startup-map.md. The host
      * independently verifies its size, SHA-256 and contents before dispatch. */
     crc32_init();
     mailbox[1] = crc32((void *)0x1900, 315804, CRC32_DEFAULT_SEED) ^ 0xffffffff;
+#endif
 #ifdef STILLS_CHECKS
     mailbox[2] = contracts();
     mailbox[3] = result_count();

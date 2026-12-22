@@ -72,7 +72,7 @@ def export_tests(repo, folder, case):
     return sources, tree
 
 
-def build(folder, case="minimal", stills=None):
+def build(folder, case="minimal", stills=None, *, poweron=False):
     require(case in COUNTS, "unknown diagnostic case")
     folder.mkdir(mode=0o700)
     (folder/"ml_primitives.h").write_text(primitives())
@@ -80,13 +80,19 @@ def build(folder, case="minimal", stills=None):
                "-fno-builtin", "-fno-common", "-fno-stack-protector", "-ffunction-sections",
                "-fdata-sections", "-nostdlib", "-DCONFIG_QEMU", "-iquote", str(ROOT/"src"),
                "-iquote", ".", str(LAB/"entry.S"), str(LAB/"diagnostic.c"), str(ROOT/"src/crc32.c")]
+    link = "layout.ld"
+    if poweron:
+        require(case in ("minimal", "short", "target", "contracts"), "invalid reset test")
+        command[command.index(str(LAB/"entry.S"))] = str(LAB/"poweron.S")
+        link = "poweron.ld"
+        command.append("-DPOWERON_TEST")
     defines = ["-DSTARTUP_FRAME"] if case == "frame" else []
     command.extend(defines)
     if case == "frame":
         # Observe the live loader frame at both diagnostic stops.
         command.append("-fno-optimize-sibling-calls")
     subprocess.run(["arm-none-eabi-gcc", "-E", "-P", "-x", "c", *defines,
-                    str(LAB/"layout.ld"), "-o", "test.ld"], cwd=folder, check=True)
+                    str(LAB/link), "-o", "test.ld"], cwd=folder, check=True)
     if case == "short":
         command.append("-DSHORT_COPY")
     tree = None
@@ -98,6 +104,9 @@ def build(folder, case="minimal", stills=None):
         sources, tree = export_tests(stills, folder, case)
         command.extend(sources)
         command.append("-lc")  # freestanding aggregate initialization: memcpy and memset
+    if poweron:
+        count = STILLS_TREES[tree] if case == "contracts" else COUNTS[case]
+        command.append(f"-DTEST_COUNT={count}")
     command.extend(["-Wl,--gc-sections", "-T", "test.ld", "-lgcc", "-o", "test.elf"])
     subprocess.run(command, cwd=folder, check=True)
     subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", "test.elf", "lab.img"],
@@ -106,6 +115,9 @@ def build(folder, case="minimal", stills=None):
     syms = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) \w (\w+)$", lines, re.M)}
     path = folder/"lab.img"
     image = path.read_bytes()
+    if poweron:
+        from .poweron import Fixture
+        return Fixture(case, path, image, syms, command, tree)
     require(syms["saved_sp"] == IMAGE and syms["resume_pc"] == IMAGE+4 and
             image[:8] == struct.pack("<II", 0, RESUME) and syms["lab_start"] == IMAGE+8 and
             syms["mailbox"] == DEVICE+0x100 and syms["_stack_top"] == DEVICE+0xff000 and
@@ -290,7 +302,7 @@ def observe_memory(debugger, pc, packet, result):
         result.setdefault("heap_lifetime", []).append(heap.capture(debugger.memory, pc))
 
 
-def trial(archive, binary, logs, lab, repeat=1, full=False, observe_control=False):
+def trial(archive, binary, logs, lab, repeat=1, full=False, observe_control=False, poweron=None):
     with tempfile.TemporaryDirectory(dir=logs.parent) as temp:
         work = Path(temp)
         card.prepare(work, True, False, "110", sd_only=True)
@@ -303,6 +315,12 @@ def trial(archive, binary, logs, lab, repeat=1, full=False, observe_control=Fals
                                   flashif_trace=True, task_trace=False, timeout=65, lab=lab,
                                   watch_at=[*EXTRA, *(int(p, 16) for p in card.EXPECTED[:-1])],
                                   stop_at=[0x3cbc, 0xffff06d0, int(card.STOP, 16)])
+        if poweron is not None:
+            args.poweron = poweron
+            args.memory_observer = poweron.observe
+            if poweron.case == "short":
+                args.stop_at = [poweron.symbols["lab_rejected"], 0xffff0000]
+                args.flashif_trace = False
         if observe_control or (lab and lab.case == "frame"):
             args.memory_observer = observe_memory
         if full:
@@ -315,7 +333,17 @@ def trial(archive, binary, logs, lab, repeat=1, full=False, observe_control=Fals
         require(not card.validate_roms(work, "110"), "invalid private ROM1")
         result = probe(args, repeat)
         require("error" not in result, result.get("error"))
-        check_result(result, lab, full)
+        if poweron is not None:
+            require(result.get("poweron", {}).get("sha256") == hashlib.sha256(poweron.image).hexdigest()
+                    and result["command"][-2:] == poweron.device() and result["returncode"] == 0,
+                    "different preflight program or abnormal exit")
+            if poweron.case == "short":
+                require(not full and result["poweron"]["rejected"] is True and
+                        [s["pc"] for s in result["stages"]] == [f"0x{poweron.symbols['lab_rejected']:08X}"] and
+                        hashlib.sha256(disk.read_bytes()).hexdigest() == card.BLANK_HASH,
+                        "preflight negative control did not stop before reset")
+                return None
+        check_result(result, lab, full, poweron=poweron)
         if observe_control:
             require(lab is None and "reuse" in result["control_frame"], "invalid passive control")
             heap.check_lifetime(result)
@@ -333,7 +361,7 @@ def trial(archive, binary, logs, lab, repeat=1, full=False, observe_control=Fals
         return stamp
 
 
-def check_result(result, lab, full):
+def check_result(result, lab, full, *, poweron=None):
     """A short copy is an expected rejection, never an alternative success."""
     selector = ("2000D,firmware=110;reset-window=rom1;flash-id=c22539;"
                 "ram-layout=512m;jp51=init;display=control")
@@ -344,6 +372,9 @@ def check_result(result, lab, full):
         require(record["case"] == lab.case and record["sha256"] == hashlib.sha256(lab.image).hexdigest()
                 and record["symbols"] == lab.symbols and command.count("-device") == 1 and
                 command[-2:] == lab.device(), "wrong diagnostic build")
+    elif poweron is not None:
+        require("lab" not in result and command.count("-device") == 1 and
+                result["poweron"]["rejected"] is False, "invalid preflight result")
     else:
         require("lab" not in result and "-device" not in command, "contaminated control")
     require(command.count("-M") == 1 and command[command.index("-M")+1] == selector and

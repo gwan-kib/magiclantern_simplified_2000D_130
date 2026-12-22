@@ -280,7 +280,10 @@ def probe(args, repeat: int) -> dict:
         if args.display_control:
             selector += ";display=control"
             result["experimental_display"] = True
+        poweron = getattr(args, "poweron", None)
         lab = getattr(args, "lab", None)
+        if poweron is not None and (lab is not None or not args.reset_window or not args.display_control):
+            raise ValueError("invalid preflight profile")
         if lab is not None:
             selector += ";ml-lab=1"
         cf = [] if args.sd_only else ["-drive", f"file={root}/cf.img,if=ide,format=raw"]
@@ -298,6 +301,8 @@ def probe(args, repeat: int) -> dict:
             result["task_trace_classification"] = "QEMU + Experiment; observation fields only"
         if lab is not None:
             command.extend(lab.device())
+        if poweron is not None:
+            command.extend(poweron.device())
         result["command"] = command
         environment = os.environ.copy()
         environment["QEMU_EOS_WORKDIR"] = str(root)
@@ -311,6 +316,8 @@ def probe(args, repeat: int) -> dict:
                 monitor, debugger = Qmp(qmp), Gdb(rsp)
                 debugger.command("?")
                 result["initial_registers"] = monitor.registers()
+                if poweron is not None and "R15=00C80000" not in result["initial_registers"].upper():
+                    raise ValueError("QEMU did not select preflight entry")
                 addresses = set(int(pc, 16) for pc in STARTUP_110_PCS) | set(args.stop_at) | set(args.watch_at)
                 flash_pcs = set(qemu_flash_trace.TRACE_PCS) if args.flashif_trace else set()
                 if args.reset_window:
@@ -361,7 +368,7 @@ def probe(args, repeat: int) -> dict:
                         raise RuntimeError(f"Unexpected debugger stop: {stop}")
                     task_event = (qemu_task_trace.capture(debugger,packet,arm_register)
                                   if task_trace and pc in qemu_task_trace.TRACE_PCS else None)
-                    if lab is not None and task_event and task_event["operation"] == "created-tcb":
+                    if (lab is not None or poweron is not None) and task_event and task_event["operation"] == "created-tcb":
                         task_event["initial_frame"] = qemu_task_trace.initial_frame(debugger, task_event["created"])
                     trace_event = None
                     if pc == 0xFE0C0000 and args.reset_window:
@@ -501,7 +508,7 @@ def main():
                         help="experimental 110 reset with the ROM1 +0x10000 vector block")
     parser.add_argument("--sd-only", action="store_true", help="omit dummy CF for the patched 110 model")
     parser.add_argument("--start-main", action="store_true")
-    parser.add_argument("--flash-id", choices=["c22539"],
+    parser.add_argument("--flash-id", choices=["c22539", "20bb19", "010219"],
                         help="explicit hypothetical JEDEC identity; not a physical T7 fact")
     parser.add_argument("--watch-at", action="append", type=lambda value: int(value, 0), default=[],
                         help="record registers at an additional PC and continue")
@@ -525,8 +532,10 @@ def main():
     if not math.isfinite(args.sample_interval) or args.sample_interval < 0 or (args.sample_interval and not args.task_trace):
         parser.error("sample interval must be nonnegative and requires --task-trace")
     extended = args.reset_window or (args.start_main and args.low_vectors)
-    if args.task_trace and not (extended and args.flash_id == "c22539"):
-        parser.error("--task-trace requires explicit C2 with reset window or direct main and low vectors")
+    if args.flash_id in ("20bb19", "010219") and not args.reset_window:
+        parser.error("alternate flash IDs require --reset-window")
+    if args.task_trace and not (extended and args.flash_id):
+        parser.error("--task-trace requires a reset-window ID or direct main and low vectors with C2")
     if args.flashif_trace and not extended:
         parser.error("--flashif-trace requires --reset-window or both --start-main and --low-vectors")
     if args.low_vectors and not args.start_main:

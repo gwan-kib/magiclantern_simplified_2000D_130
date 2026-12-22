@@ -394,7 +394,44 @@ def check_diagnostic(result, expected_digest, lab_case="minimal"):
             "wrong or ambiguous test device")
 
 
-def check_run(directory, repeat, *, lab_hash=None, lab_case="minimal", control_registers=False):
+FLASH_PROFILES = {
+    # Initializer, observed transfer count, transactions after the two RDID rounds.
+    "c22539": ("0x00002938", 377, [("write", 0xe9)]),
+    "20bb19": ("0x00002B0C", 425, [("write", 0xe9), ("read", 2)]),
+    "010219": ("0x00002CE4", 329, []),
+}
+
+
+def check_identity(events, profile):
+    init, _, tail = FLASH_PROFILES[profile]
+    initializers = {spec[0] for spec in FLASH_PROFILES.values()}
+    require([e["pc"] for e in events if e["pc"] in initializers] == [init],
+            "missing or unexpected chip initializer")
+    require([e["received_bytes"][:6] for e in events if e["pc"] == "0x0000B444"] ==
+            [profile, profile], "guest received a different flash identity")
+    bank = [(e["operation"], e["value"]) for e in events
+            if e["pc"] in ("0x0001D554", "0x0001D4E4") and e["operation"] != "skipped"]
+    one = [("write", 6)] + [("read", x) for x in bytes.fromhex(profile)] + [("read", 2)]
+    require(bank == one * 2 + tail, "unexpected bank command, identity or status")
+
+
+def check_poweron(result, expected):
+    record, command = result.get("poweron"), result["command"]
+    require(isinstance(record, dict) and record.get("case") == "minimal" and
+            record.get("rejected") is False and record.get("resident") is False and
+            type(record.get("stack_span")) is int and 64 <= record["stack_span"] < 65536 and
+            {k: v for k, v in record.items() if k != "stack_span"} == expected and
+            "lab" not in result and "R15=00C80000" in result["initial_registers"].upper() and
+            command.count("-device") == 1 and command[-2] == "-device" and
+            re.fullmatch(r"loader,file=(?:[^,]|,,)+/lab[.]img,addr=0xc80000,force-raw=on,cpu-num=0",
+                         command[-1]), "invalid QEMU preflight evidence")
+    regs = result["stages"][0]["registers"].upper()
+    require("PSR=400001D3" in regs and all(f"R{i:02}=00000000" in regs for i in range(15)),
+            "unexpected CPU state at virtual reset")
+
+
+def check_run(directory, repeat, *, lab_hash=None, lab_case="minimal", control_registers=False,
+              poweron=None):
     result = json.loads((directory / "result.json").read_text())
     by_pc = check_stops(result, control_registers=control_registers)
     require(type(result.get("repeat")) is int and result["repeat"] == repeat,
@@ -409,21 +446,26 @@ def check_run(directory, repeat, *, lab_hash=None, lab_case="minimal", control_r
         require(flash is None and lab_hash is None and result.get("stop_address") == "0x00003CBC",
                 "system control observations require the unmodified reset-window baseline")
     require(type(ram) is bool and type(jpeg) is bool and (not jpeg or ram) and
-            flash in (None, "c22539") and (not ram or flash), "invalid experiment flags")
+            (flash is None or flash in FLASH_PROFILES) and (not ram or flash == "c22539"), "invalid experiment flags")
     selector = "2000D,firmware=110;reset-window=rom1"
     if flash:
-        selector += ";flash-id=c22539"
+        selector += ";flash-id=" + flash
     if ram:
         selector += ";ram-layout=512m"
     if jpeg:
         selector += ";jp51=init"
     if display:
         selector += ";display=control"
+    if poweron is not None:
+        require(display and lab_hash is None, "mixed preflight profiles")
+        check_poweron(result, poweron)
+    else:
+        require("poweron" not in result, "unexpected preflight")
     if lab_hash is not None:
         require(display, "lab without display experiment")
         check_diagnostic(result, lab_hash, lab_case)
         selector += ";ml-lab=1"
-    else:
+    elif poweron is None:
         require("lab" not in result and "-device" not in result["command"],
                 "unexpected debugger-assisted diagnostic")
     argv = result["command"]
@@ -435,8 +477,10 @@ def check_run(directory, repeat, *, lab_hash=None, lab_case="minimal", control_r
     require(len(flash_events) == result["flashif_events"] and all(
             event["step"] == i for i, event in enumerate(flash_events, 1)), "incomplete FlashIF log")
     coverage = check_mmio_coverage(flash_events, log)
-    require(coverage == result["flashif_mmio_coverage"] == (377 if flash else 177),
+    require(coverage == result["flashif_mmio_coverage"] == (FLASH_PROFILES[flash][1] if flash else 177),
             "unexpected FlashIF transaction count")
+    if flash:
+        check_identity(flash_events, flash)
     mmio = parse_mmio(log)
     require(any(m["module"] == "MPU" and m["pc"] == "0x0010297C" and
                 m["address"] == "0xC022D0C4" and m["operation"] == "write" and
@@ -454,7 +498,7 @@ def check_run(directory, repeat, *, lab_hash=None, lab_case="minimal", control_r
     check_wire(mmio)
     check_handshake(events)
     summary["created"] = check_stacks(events)
-    if lab_hash is not None:
+    if lab_hash is not None or poweron is not None:
         if lab_case == "frame":
             from .heap_lifetime import check_lifetime
             summary["heap"] = check_lifetime(result)
@@ -475,7 +519,7 @@ def check_run(directory, repeat, *, lab_hash=None, lab_case="minimal", control_r
     return dict(summary, outcome=outcome)
 
 
-def check_pair(root, *, lab_hash=None, lab_case="minimal", control_registers=False):
+def check_pair(root, *, lab_hash=None, lab_case="minimal", control_registers=False, poweron=None):
     paths = [root / f"reset-window-{i}" for i in (1, 2)]
     require(not (paths[0] / "result.json").samefile(paths[1] / "result.json"),
             "same capture supplied twice")
@@ -488,7 +532,7 @@ def check_pair(root, *, lab_hash=None, lab_case="minimal", control_registers=Fal
             stamps.append(stamp)
     require(stamps[0] != stamps[1], "same flash trace supplied twice")
     runs = [check_run(directory, n, lab_hash=lab_hash, lab_case=lab_case,
-                      control_registers=control_registers) for n, directory in enumerate(paths, 1)]
+                      control_registers=control_registers, poweron=poweron) for n, directory in enumerate(paths, 1)]
     for key in ("machine", "outcome"):
         require(runs[0][key] == runs[1][key], "paired experiments disagree")
     return runs

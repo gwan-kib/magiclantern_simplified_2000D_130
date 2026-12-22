@@ -15,6 +15,65 @@ from .qemu_task_trace import initial_frame
 
 
 class LabSafetyTests(unittest.TestCase):
+    def test_all_flash_profiles(self):
+        for profile, (pc, _, tail) in report.FLASH_PROFILES.items():
+            cycle = [("write", 6), *(("read", x) for x in bytes.fromhex(profile)), ("read", 2)]
+            def bank(pair):
+                op, value = pair
+                return dict(pc="0x0001D554" if op=="write" else "0x0001D4E4", operation=op, value=value)
+            events = [dict(pc=pc)] + [dict(pc="0x0000B444", received_bytes=profile+"00")]*2
+            events.extend(map(bank, cycle*2+tail))
+            report.check_identity(events, profile)
+            for pos in range(len(events)):
+                with self.assertRaises(ValueError):
+                    report.check_identity(events[:pos]+events[pos+1:], profile)
+            for other in set(report.FLASH_PROFILES)-{profile}:
+                with self.assertRaises(ValueError):
+                    report.check_identity(events, other)
+
+    def test_budget_never_grants_memory(self):
+        from . import heap_budget as b, heap_lifetime as h
+        a, f, first, last = h.BASE, h.BASE+12, h.FIRST, h.LAST
+        size = last - first - 32
+        record = dict(pc=h.STOPS[1], capacity=h.END-a, remaining=size,
+                      rings=[[[a,first,first,0],[first,a,a,32]],
+                             [[f,last,first+32,0],[first+32,f,last,size],[last,first+32,f,1]]])
+        self.assertEqual(b.project(record, 512*1024)["largest"], size-512*1024)
+        self.assertEqual(b.project(record, size-8)["largest"], 0)
+        self.assertEqual(b.project(record, size)["overlaps"], 0)
+        self.assertEqual(b.project(record, size+4)["overlaps"], 1)
+        self.assertFalse(b.project(record, 0)["reserved_for_ml"])
+        for bad in (-4, 1, True, last-first+4):
+            with self.assertRaises(ValueError):
+                b.project(record, bad)
+
+    def test_store_observer_requires_controls(self):
+        from .unattended import check_counts
+        f = Mock(case="minimal", symbols=dict.fromkeys(
+            ["poweron", "ml_loader", "diagnostic_entry", "diagnostic_done", "handoff"], 0))
+        line = "[T7-CPU] steps=9 before=200 heap=3000 tail=0 sentinel=19 high=12345678"
+        self.assertEqual(check_counts(line, f)["tail"], 0)
+        for bad in ("", line+"\n"+line, line.replace("steps=9","steps=8"),
+                    line.replace("sentinel=19","sentinel=0"), line.replace("before=200","before=0"),
+                    line.replace("tail=0","tail=3001"), line+"\n[T7-CPU] out-of-order"):
+            with self.assertRaises(ValueError):
+                check_counts(bad, f)
+
+    def test_poweron_evidence_rejects_mixing(self):
+        expected = dict(case="minimal", sha256="f"*64, rejected=False, resident=False, checks=0,
+                        body_bytes=300, bss_bytes=1024, crc32=194)
+        r = dict(poweron=dict(expected, stack_span=112),
+                 command=["qemu", "-device", "loader,file=/tmp/lab.img,addr=0xc80000,force-raw=on,cpu-num=0"],
+                 initial_registers="R15=00c80000",
+                 stages=[dict(registers="PSR=400001D3 "+" ".join(f"R{i:02}=00000000" for i in range(15)))])
+        report.check_poweron(r, expected)
+        for bad in (dict(lab={}), dict(command=r["command"]*2), dict(initial_registers="R15=ffff0000"),
+                    dict(poweron=dict(r["poweron"], resident=True)),
+                    dict(poweron=dict(r["poweron"], sha256="3"*64)),
+                    dict(poweron=dict(r["poweron"], stack_span=65536))):
+            with self.assertRaises(ValueError):
+                report.check_poweron(dict(r, **bad), expected)
+
     def test_region_size_alias_and_type(self):
         region = "  0000000070000000-00000000700fffff (prio 0, ram): eos.110.lab\r\n"
         lab.check_region(region)
@@ -270,6 +329,40 @@ class LabSafetyTests(unittest.TestCase):
 @unittest.skipUnless(shutil.which("arm-none-eabi-gcc"), "requires ARM cross compiler")
 class LabExecutionTests(unittest.TestCase):
     """Run the same ARM binaries against synthetic read-only input in Unicorn."""
+    def test_poweron_before_virtual_reset(self):
+        import unicorn as uc
+        from unicorn import arm_const as arm
+        from .poweron import BASE, SIZE, RESET
+        from .unattended import milestones
+        for case in ("short", "minimal"):
+            with TemporaryDirectory() as d:
+                f = lab.build(Path(d)/"fixture", case, poweron=True)
+                m = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_ARM)
+                m.mem_map(BASE, SIZE)
+                m.mem_write(BASE, f.image)
+                m.mem_map(RESET, 4096, uc.UC_PROT_EXEC)
+                m.reg_write(arm.UC_ARM_REG_CPSR, 0x400001d3)
+                stop = RESET if case == "minimal" else f.symbols["lab_rejected"]
+                entered = []
+                def observe(machine, address, size, data):
+                    if address in milestones(f):
+                        entered.append(address)
+                m.hook_add(uc.UC_HOOK_CODE, observe)
+                m.emu_start(BASE, stop, count=200000)
+                self.assertEqual(m.reg_read(arm.UC_ARM_REG_PC), stop)
+                self.assertEqual(entered, milestones(f)[:5 if case=="minimal" else 2])
+                data = m.mem_read(BASE, SIZE)
+                result = f.inspect(data, stop)
+                self.assertEqual(result["rejected"], case=="short")
+                if case == "minimal":
+                    self.assertEqual(m.reg_read(arm.UC_ARM_REG_CPSR), 0x400001d3)
+                    self.assertEqual(m.reg_read(arm.UC_ARM_REG_SP), 0)
+                for ix in (0, 0x800, 4096, SIZE//2, SIZE-1):
+                    bad = data.copy()
+                    bad[ix] ^= 1
+                    with self.assertRaises(ValueError):
+                        f.inspect(bad, stop)
+
     def test_arm_task_layout_candidates(self):
         for variant in ("V1", "V2", "V2_SMP"):
             command = ["arm-none-eabi-gcc", "-fsyntax-only", "-ffreestanding", "-std=gnu11",

@@ -11,6 +11,7 @@
 typedef enum { EOS_FI_IDLE, EOS_FI_RDID, EOS_FI_RDSR, EOS_FI_UNSUPPORTED } EosFIPhase;
 typedef struct {
     bool enabled, wel, busy, address4;
+    unsigned profile; /* RDID comparison only. No vendor-specific storage or timing. */
     EosFIPhase phase;
     uint8_t last_command, id_index;
     uint16_t regs[16]; /* DC..FA: two observed eight-halfword descriptors */
@@ -19,8 +20,10 @@ typedef struct {
 static inline void eos_fi_reset(EosFlashIF *s)
 {
     bool enabled = s->enabled;
+    unsigned profile = s->profile;
     memset(s, 0, sizeof(*s));
     s->enabled = enabled;
+    s->profile = profile;
 }
 
 /* Keep reset-window and direct entry mutually exclusive. Neither option
@@ -47,13 +50,27 @@ static inline bool eos_ram_layout(const char *options)
     return options && (!strcmp(options, EOS_110_RAM) || eos_jp51_selected(options));
 }
 
+/* Keep the two additional identities on the early reset path only. */
+static inline unsigned eos_fi_profile(const char *options)
+{
+    if (options && !strcmp(options, "110;reset-window=rom1;flash-id=20bb19")) return 1;
+    if (options && !strcmp(options, "110;reset-window=rom1;flash-id=010219")) return 2;
+    return 0;
+}
+
+static inline unsigned eos_fi_rdid(const EosFlashIF *s)
+{
+    static const unsigned ids[] = {0xc22539, 0x20bb19, 0x010219};
+    return s->profile < 3 ? ids[s->profile] : 0;
+}
+
 static inline int eos_reset_window(const char *model, const char *options)
 {
     if (!options) return 0;
     if (!strstr(options, "reset-window") && !strstr(options, "ram-layout") &&
         !strstr(options, "jp51") && !strstr(options, "ml-lab")) return 0;
     if (strcmp(model, "2000D")) return -1;
-    if (eos_ram_layout(options) || !strcmp(options, "110;reset-window=rom1") ||
+    if (eos_fi_profile(options) || eos_ram_layout(options) || !strcmp(options, "110;reset-window=rom1") ||
         !strcmp(options, "110;reset-window=rom1;flash-id=c22539")) return 1;
     return -1;
 }
@@ -69,6 +86,7 @@ static inline int eos_fi_select(EosFlashIF *s, const char *model, const char *op
     if (window < 0) return -1;
     if (!options || !strstr(options, "flash-id")) return 0;
     if (window) {
+        s->profile = eos_fi_profile(options);
         s->enabled = true;
         return 1;
     }
@@ -148,11 +166,10 @@ static inline bool eos_fi_bank_write(EosFlashIF *s, unsigned offset,
 static inline bool eos_fi_bank_read(EosFlashIF *s, unsigned offset,
                                      unsigned width, uint32_t *value)
 {
-    static const uint8_t experimental_id[3] = {0xc2, 0x25, 0x39};
     if (!s->enabled || s->phase == EOS_FI_IDLE || width != 1 || offset >= 0x100)
         return false;
     if (s->phase == EOS_FI_RDID) {
-        *value = s->id_index < 3 ? experimental_id[s->id_index++] : 0xff;
+        *value = s->id_index < 3 ? (eos_fi_rdid(s) >> (16 - 8 * s->id_index++)) & 0xff : 0xff;
     } else if (s->phase == EOS_FI_RDSR) {
         *value = (s->busy ? 1u : 0u) | (s->wel ? 2u : 0u);
     } else *value = 0xff; /* Explicit unsupported response; not a chip fact. */

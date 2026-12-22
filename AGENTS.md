@@ -96,6 +96,7 @@ Before changing a subsystem, read the relevant document.
 - `docs/2000D-110/task-structure.md`
 - `docs/2000D-110/stub-evidence.json`
 - `docs/2000D-110/qemu.md`
+- `docs/2000D-110/software-models.md` — flash profiles, bounded pre-reset tests and measured heap writes.
 - `docs/2000D-110/startup-frame.md` — transient data only, heap exclusions and CPU model limits.
 - `docs/2000D-110/diagnostic.md` — debugger-assisted execution in a synthetic device, progress on #44 and #45.
 

@@ -31,6 +31,11 @@ The physical reservation and autonomous launch path remain unresolved.
 
 ---
 
+The [software comparison](2000D-110/software-models.md) reproduced #41's
+early handshake with three explicitly modeled IDs. For #44 it demonstrated
+a conflict at the heap end marker. For #45 the autonomous preflight runs
+before Canon reset. A resident handoff from Canon remains open.
+
 ## Milestone 0 — Repository baseline
 
 ### ML2000D-001 — Sync the fork with current Magic Lantern upstream

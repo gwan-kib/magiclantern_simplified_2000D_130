@@ -1,5 +1,9 @@
 # Rebel T7 firmware 1.1.0 · isolated ARM diagnostic
 
+See [later software experiments](software-models.md) for the three flash profiles,
+heap write observations and debugger-free preflight. This page describes
+the earlier baseline.
+
 **QEMU + Experiment.** Canon ran through startup after an ARM diagnostic
 executed on the same emulated processor. A debugger supplied the call and
 QEMU supplied a separate memory region. This establishes an offline test

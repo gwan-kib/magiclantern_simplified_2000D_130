@@ -174,6 +174,12 @@ def patch_flashif_texts(eos_h: str, eos_c: str) -> tuple[str, str]:
     eos_c = _insert_once(eos_c, '#include "sysemu/sysemu.h"',
                          '#include "sysemu/reset.h"\n', '#include "sysemu/reset.h"')
     glue = Path(__file__).with_name('eos2000d_flashif_glue.c.inc').read_text()
+    # Refresh the older generated log labels when upgrading a patched tree.
+    if 'EOS2000D_FLASHIF_EXPERIMENT' in eos_c and 'id=c22539 (hypothesis)' in eos_c:
+        eos_c = eos_c.replace("id=c22539 (hypothesis)", "id=%06x (hypothesis)")
+        eos_c = eos_c.replace("s->experimental_flashif.address4 ? 4 : 3);",
+                              "s->experimental_flashif.address4 ? 4 : 3, eos_fi_rdid(&s->experimental_flashif));")
+        eos_c = eos_c.replace("experimental c22539 controller latch", "experimental flash controller latch")
     eos_c = _insert_once(eos_c, '// io range access', glue, 'EOS2000D_FLASHIF_EXPERIMENT')
     eos_c = _insert_once(eos_c, '    return eos_handler(addr, type, 0);',
                          '    unsigned value = 0;\n'
@@ -216,14 +222,20 @@ def patch_flashif_texts(eos_h: str, eos_c: str) -> tuple[str, str]:
                                         eos_state->model->name, eos2000d_options);
     if (flash_selection < 0) {
         fprintf(stderr, "Invalid experimental flash-id or reset-window: requires 2000D firmware 110; "
-                "flash-id=c22539 and exact supported option tokens\n");
+                "an explicit flash-id and supported option tokens\n");
         exit(1);
     }
     if (flash_selection)
-        fprintf(stderr, "[EOS2000D] EXPERIMENTAL flash-id=c22539; "
-                "physical T7 identity UNVERIFIED\n");
+        fprintf(stderr, "[EOS2000D] EXPERIMENTAL flash-id=%06x; "
+                "physical T7 identity UNVERIFIED\n", eos_fi_rdid(&eos_state->experimental_flashif));
 
 '''
+    if "EOS2000D_FLASHIF_SELECTION" in eos_c and "EXPERIMENTAL flash-id=c22539" in eos_c:
+        old = selection.replace("an explicit flash-id and supported", "flash-id=c22539 and exact supported")
+        old = old.replace("flash-id=%06x", "flash-id=c22539").replace(", eos_fi_rdid(&eos_state->experimental_flashif)", "")
+        if old not in eos_c:
+            raise PatchError("unexpected previous FlashIF selector")
+        eos_c = eos_c.replace(old, selection)
     eos_c = _insert_once(eos_c, '    eos_init_cpu();', selection, 'EOS2000D_FLASHIF_SELECTION')
     reset = r'''    /* EOS2000D_FLASHIF_RESET: registration only for the opt-in device. */
     if (eos_state->experimental_flashif.enabled)

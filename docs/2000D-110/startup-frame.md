@@ -1,5 +1,9 @@
 # 2000D.110 startup memory tests
 
+See [later software experiments](software-models.md) for the three flash profiles,
+heap write observations and debugger-free preflight. This page describes
+the earlier baseline.
+
 **QEMU + Experiment, firmware 1.1.0 only.** The diagnostic can borrow data
 space for one call under the observed emulator conditions. Canon reuses
 the stack immediately. The proposed resident address `00C80000` is on

@@ -4,11 +4,11 @@ static void eos_fi_log(EOSState *s, const char *operation, unsigned offset,
 {
     if (qemu_loglevel_mask(EOS_LOG_IO))
         fprintf(stderr, "[FlashIF-experiment] %s off=%X width=%u value=%X "
-                "state=%u cmd=%02X index=%u WEL=%u WIP=%u address-bytes=%u id=c22539 (hypothesis)\n",
+                "state=%u cmd=%02X index=%u WEL=%u WIP=%u address-bytes=%u id=%06x (hypothesis)\n",
                 operation, offset, width, value, s->experimental_flashif.phase,
                 s->experimental_flashif.last_command, s->experimental_flashif.id_index,
                 s->experimental_flashif.wel, s->experimental_flashif.busy,
-                s->experimental_flashif.address4 ? 4 : 3);
+                s->experimental_flashif.address4 ? 4 : 3, eos_fi_rdid(&s->experimental_flashif));
 }
 
 static void eos_fi_qemu_reset(void *opaque)
@@ -32,6 +32,6 @@ static bool eos_fi_mmio(unsigned address, unsigned width, bool write,
     eos_fi_log(s, write ? "register-write" : "register-read", address & 0x1ff, width, *value);
     io_log("FlashIF", address, write ? MODE_WRITE : MODE_READ,
            write ? *value : 0, write ? 0 : *value,
-           "experimental c22539 controller latch", 0, 0);
+           "experimental flash controller latch", 0, 0);
     return true;
 }

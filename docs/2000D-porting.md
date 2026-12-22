@@ -19,6 +19,11 @@ data use against runs without the diagnostic. Keep the stack, the full Canon
 heap and their experimental aliases excluded from resident allocations.
 The CPU model also masks a requested system control bit during reset.
 
+The [unattended QEMU runner](2000D-110/software-models.md) performs a
+pre-reset self-test in ordinary emulator RAM. It relinquishes that space
+before Canon runs. A separate CPU observer sees repeated Canon writes
+to the heap end marker. Retain the full allocator exclusion.
+
 ## Target
 
 This port targets the same camera family sold as:

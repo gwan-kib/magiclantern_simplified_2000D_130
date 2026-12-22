@@ -118,6 +118,14 @@ For each saved report, `qemu_smoke.py --probe-report <result.json>` invokes the
 same checker used in the offline replay. Private logs, firmware bytes and
 disassembly are excluded from this repository.
 
+## Newer software-only results
+
+[Three flash profiles and the debugger-free experiment](2000D-110/software-models.md)
+show that all three IDs reach the same controller milestone. Running an
+ARM preflight before reset works without the extra virtual memory device.
+Canon repeatedly writes to its heap end marker afterward. Keep KI-019,
+KI-020, #44 and #45 open. No hardware changes or tests are planned here.
+
 ## Next task and project distance
 
 The rebuilt emulator and rehashed private ROM advanced through the six

@@ -18,6 +18,11 @@ Firmware 1.3.0 remains a separate, unverified platform target.
   in QEMU. The optional C2 25 39 identity remains **QEMU / Experiment**;
   physical flash identity, complete Canon boot and autonomous ML startup
   remain unverified.
+- [Software-only startup comparison](docs/2000D-110/software-models.md)
+  exercises three flash identities. QEMU can now run the stills tests
+  before Canon reset without a debugger. A CPU observer confirmed writes
+  to the end of Canon's heap. The test exits before Canon starts and
+  cannot provide a resident camera menu.
 - [Startup memory tests](docs/2000D-110/startup-frame.md) verified temporary
   stack use and restoration in QEMU. Canon immediately reused the stack.
   The proposed address `00C80000` belongs to Canon's allocator in every snapshot.
