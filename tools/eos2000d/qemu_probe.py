@@ -280,6 +280,9 @@ def probe(args, repeat: int) -> dict:
         if args.display_control:
             selector += ";display=control"
             result["experimental_display"] = True
+        if getattr(args, "ml_loader", False):
+            selector += ";ml-loader=1"
+            result["experimental_ml_loader"] = True
         poweron = getattr(args, "poweron", None)
         lab = getattr(args, "lab", None)
         if poweron is not None and (lab is not None or not args.reset_window or not args.display_control):
@@ -500,6 +503,8 @@ def main():
     parser.add_argument("--log-dir", required=True, type=Path, help="private results directory outside Git")
     parser.add_argument("--display-control", action="store_true",
                         help="experimental BASIC control readback after display programming")
+    parser.add_argument("--ml-loader", action="store_true",
+                        help="opt-in two-address cache-hack ROM patch-write experiment")
     parser.add_argument("--jp51-init", action="store_true",
                         help="experimental JP51 mode-7 initialization after buffer programming")
     parser.add_argument("--ram-layout", action="store_true",

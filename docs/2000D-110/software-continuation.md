@@ -13,6 +13,12 @@ call, return and continued Canon activity using dedicated virtual memory.
 The [startup memory comparison](startup-frame.md) checks temporary data,
 Canon heap ownership and the CPU model against separate controls.
 
+The [loader experiment](loader.md) now runs Canon → ML loader → diagnostic →
+Canon twice in QEMU + Experiment with a broken-loader negative control. It
+reserves `[00C80000, 00D00000)` before Canon initialization and observes
+scheduler, queue and timer-IRQ activity after Startup returns. Hardware cache
+behavior, DMA, physical RAM size and flash identity remain unproven.
+
 ## Scope and chronology
 
 The user's Canon EOS 2000D / Rebel T7 remains on firmware **1.1.0**, the primary
@@ -310,8 +316,8 @@ inputs. KI-012 remains **🟡 Ready / Fixable**.
 | KI-012 backend correction and paired regression runs | 🟡 Ready / Fixable | Built emulator plus SD-only and supported-CF runtime inputs; preserve workaround meanwhile |
 | KI-019 identity | 🔴 Blocked | Independent installed-chip/controller identification |
 | KI-020 initial Intercom handshake | 🔴 Blocked | Independent initial-state and correct target-protocol evidence |
-| [1.1.0 loader/reservation/minimum interfaces (#44)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44) | Open; partially actionable | Canonical private analysis, safe allocator/reservation, required layout/calling conventions and diagnostic evidence |
-| [1.1.0 offline Canon/ML/Canon (#45)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45) | 🔴 Blocked | #44 and repeated runtime proof of an operational continuation criterion |
+| [1.1.0 loader/reservation/minimum interfaces (#44)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44) | QEMU + Experiment complete for the loader path | Real cache transition and lifetime across startup, stacks, buffers, DMA and physical RAM remain unproven |
+| [1.1.0 offline Canon/ML/Canon (#45)](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45) | QEMU + Experiment complete; two bounded runs plus negative control | Physical-camera proof, installation and recovery remain unproven |
 | Physical diagnostic/recovery protocol | 🔴 Blocked | Exact-target verified diagnostic, non-QEMU binary, abort/recovery evidence and explicit gates |
 | Separate future 1.3.0 issues | 🔴 Blocked where original criteria require it | Canonical 1.3.0 artifacts and their own target-specific evidence |
 

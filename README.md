@@ -33,8 +33,14 @@ Firmware 1.3.0 remains a separate, unverified platform target.
   passed with simulated services. No physical camera build is available.
 - [Reset-window experiments and reproduction steps](docs/2000D-110/reset-window.md)
   record two bounded runs reaching Canon's display, GUI and playback queues
-  and the return from Startup. These runs use opt-in models. The system
-  still lacks a verified ML loader and a conflict-free RAM reservation.
+  and the return from Startup. These runs use opt-in models.
+- The [loader and reservation experiment](docs/2000D-110/loader.md) runs the
+  Canon → ML loader → diagnostic → Canon path twice in QEMU + Experiment,
+  with a broken-loader negative control. It reserves `[00C80000, 00D00000)`
+  before Canon initialization, masks interrupts during the diagnostic copy
+  check, and verifies scheduled tasks, queues and timer IRQs after the return.
+  This is emulator evidence only; cache behavior, DMA, physical RAM size and
+  flash identity remain unproven.
 - The [virtual SD test](docs/2000D-110/reset-window.md#virtual-sd-directory-creation-and-remount)
   observed Canon creating and reopening the four camera directories on two
   disposable FAT16 images. No photo was captured.
@@ -44,8 +50,9 @@ Firmware 1.3.0 remains a separate, unverified platform target.
 - Upstream source baseline: `reticulatedpines/magiclantern_simplified:dev`
 - Primary target firmware: **1.1.0**
 - Separate future platform target: **1.3.0**
-- 1.1.0 loader/reservation/minimum interfaces: **open [prerequisite task](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44)**
-- 1.1.0 Canon → ML diagnostic → Canon milestone: **open [execution task](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45)**
+- 1.1.0 loader/reservation/minimum interfaces: **QEMU + Experiment complete for the loader path; hardware/cache/lifetime evidence open ([prerequisite task](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/44))**
+- 1.1.0 Canon → ML diagnostic → Canon milestone: **two bounded positive emulator runs and negative control passed; hardware and installation open ([execution task](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/45))**
+- `platform/2000D.110/` exact-identity skeleton: **implemented; normal camera build blocked**
 - 1.1.0 initial Intercom handshake succeeds experimentally. **Open for [target protocol evidence](https://github.com/gwan-kib/magiclantern_simplified_2000D_130/issues/41)**
 - Phase 0 repository baseline: **complete**
 - `platform/2000D.130/` safe skeleton: **implemented**
@@ -66,6 +73,7 @@ Start here:
 - [Agent/contributor operating guide](AGENTS.md)
 - [2000D porting and safety guide](docs/2000D-porting.md)
 - [Staged issue backlog](docs/2000D-issue-backlog.md)
+- [1.1.0 loader, reservation and diagnostic-return evidence](docs/2000D-110/loader.md)
 - [Phase 2 ROM analysis workflow](docs/2000D-130/rom-analysis.md)
 - [Phase 2 cache-hack map](docs/2000D-130/cache-hack-map.md)
 - [Early diagnostic plan](docs/2000D-130/early-diagnostics.md)

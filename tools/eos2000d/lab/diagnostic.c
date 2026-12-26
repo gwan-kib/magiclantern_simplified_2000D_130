@@ -16,11 +16,13 @@ extern int result_count(void);
 
 #define LOADER __attribute__((section(".loader"), noinline))
 
+#ifndef LOADER_LAB
 LOADER __attribute__((noreturn)) void lab_rejected(void)
 {
     /* Stop before executing any incomplete copy, even without a debugger. */
     for (;;) __asm__ volatile ("nop");
 }
+#endif
 
 __attribute__((noinline)) void diagnostic_done(void)
 {
@@ -50,6 +52,7 @@ __attribute__((noinline)) void diagnostic_entry(void)
     diagnostic_done();
 }
 
+#ifndef LOADER_LAB
 LOADER void ml_loader(void)
 {
     mailbox[0] = 1;
@@ -64,3 +67,4 @@ LOADER void ml_loader(void)
     zero_bss();
     diagnostic_entry();
 }
+#endif

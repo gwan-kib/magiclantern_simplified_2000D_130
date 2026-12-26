@@ -37,11 +37,16 @@ historical RAM-callable routines:
 | `cstart` `0xFE0C3A38` | Entry-path branch at `0xFE0C0638`; startup prologue; calls below | High-confidence identification |
 | `bzero32` `0x00029898` | BL at `0xFE0C3A6C` decodes to `0x00029898` | Verified as a called RAM routine; semantic name matches historical evidence |
 | `create_init_task` `0x00005254` | BL at `0xFE0C3B0C` decodes to `0x00005254` | Verified as a called RAM routine; semantic name matches historical evidence |
-| `init_task` `0xFE129718` | Pointer literal at `0xFE0C3B34`; pointed-to code begins with a function prologue | Strong candidate; task semantics need fuller analysis |
+| `init_task` `0xFE129718` | Pointer literal at `0xFE0C3B34`; pointed-to code begins with a function prologue; called as the init task by the loader experiment | Verified as the init-task pointer; full task semantics remain limited |
 
 The historical BSS instruction signature at `0xFE0C1B74` is **rejected** for
 1.1.0: the word there is `0xE3A0160D`, not the expected `0xE3A01732`.
-This does not identify an alternate BSS/allocator-end patch.
+`0xE3A0160D` decodes to `MOV R1, #0x00D00000`, which matches the measured
+heap end. The [loader experiment](loader.md) changes it to `0xE3A018C8`
+(`MOV R1, #0x00C80000`) and observes allocator bounds `R0=0x002D0000,
+R1=0x00C80000` and a matching heap header. This identifies the 1.1.0
+allocator-end instruction; it does not approve the reservation beyond the
+emulator evidence.
 
 ## Local execution evidence
 
@@ -64,7 +69,7 @@ reset state or flash device identity. See [qemu.md](qemu.md).
 - QEMU's alias mapping is documented separately in
   [startup-map.md](startup-map.md); it is not evidence of physical silicon
   wiring.
-- No task/task-attribute structure layout has been established.
+- No full task/task-attribute structure layout has been selected. The V2 subset in [task-structure.md](task-structure.md) is an observation only.
 - Reject an unreserved `RESTARTSTART = 0x00C80000`. The [measured 110
   allocator](reset-window.md) owns [002D0000, 00D00000) at startup.
 - Both [display-control traces](reset-window.md) captured the final Startup
