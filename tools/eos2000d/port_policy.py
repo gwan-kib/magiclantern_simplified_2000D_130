@@ -31,6 +31,56 @@ def active_defines(text: str) -> set[str]:
     return set(DEFINE_RE.findall(strip_comments(text)))
 
 
+def validate_110(root: Path) -> list[str]:
+    """Check the 2000D.110 identity skeleton for unsafe or unverified content."""
+    errors: list[str] = []
+    platform = root / "platform/2000D.110"
+    if not platform.is_dir():
+        return ["platform/2000D.110 skeleton is missing"]
+    for name in ("Makefile", "consts.h", "features.h", "internals.h", "gui.h",
+                 "stubs.S", "modules.included", "modules.hidden", "README.md"):
+        if not (platform / name).is_file():
+            errors.append(f"platform/2000D.110/{name} is missing")
+    if errors:
+        return errors
+
+    combined = ""
+    for name in ("internals.h", "features.h"):
+        combined += "\n" + (platform / name).read_text(encoding="utf-8")
+    active = active_defines(combined)
+    for name in sorted(FORBIDDEN_PRE_ROM_DEFINES & active):
+        errors.append(f"2000D.110 {name}: forbidden before ROM/runtime validation")
+    if "all_features.h" in strip_comments((platform / "features.h").read_text(encoding="utf-8")):
+        errors.append("2000D.110 features.h includes all_features.h")
+    modules = (platform / "modules.included").read_text(encoding="utf-8")
+    if any(line.split("#", 1)[0].strip() for line in modules.splitlines()):
+        errors.append("2000D.110 modules.included must remain empty")
+    if list(platform.glob("*.FIR")) + list(platform.glob("*.fir")):
+        errors.append("2000D.110 installer FIR present before release-hardening gate")
+    stubs = strip_comments((platform / "stubs.S").read_text(encoding="utf-8"))
+    if re.search(r"\b(?:NSTUB|THUMB_FN)\s*\(", stubs):
+        errors.append("2000D.110 stubs.S must not contain active stubs")
+    consts = strip_comments((platform / "consts.h").read_text(encoding="utf-8"))
+    allowed = {"EOS2000D_110_MODEL_ID", "EOS2000D_110_FIRMWARE",
+               "EOS2000D_110_ROM1_SIZE", "EOS2000D_110_ROM1_SHA256"}
+    extra = {name for name in active_defines(consts) - allowed
+             if not name.endswith("_h_")}
+    if extra:
+        errors.append("2000D.110 consts.h has unexpected defines: " + ", ".join(sorted(extra)))
+    makefile = (platform / "Makefile").read_text(encoding="utf-8")
+    for token in ("identity_gate.py", "MODEL = 2000D", "FW_VERSION = 110",
+                  "PORT_IDENTITY_ROM ?=", "normal camera build remains blocked"):
+        if token not in makefile:
+            errors.append(f"2000D.110 Makefile lacks identity guard token: {token}")
+    try:
+        from .identity_gate import validate_manifest
+    except ImportError:
+        from identity_gate import validate_manifest
+    errors.extend("2000D.110 " + error for error in validate_manifest(
+        root / "docs/2000D-110/rom-manifest.json"))
+    return errors
+
+
 def validate_pre_rom(root: Path) -> list[str]:
     errors: list[str] = []
     platform = root / "platform/2000D.130"
@@ -68,6 +118,7 @@ def validate_pre_rom(root: Path) -> list[str]:
         if variable not in makefile:
             errors.append(f"expected pre-ROM build guard missing: {variable}")
 
+    errors.extend(validate_110(root))
     return errors
 
 

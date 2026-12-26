@@ -10,7 +10,7 @@
 
 typedef enum { EOS_FI_IDLE, EOS_FI_RDID, EOS_FI_RDSR, EOS_FI_UNSUPPORTED } EosFIPhase;
 typedef struct {
-    bool enabled, wel, busy, address4;
+    bool enabled, wel, busy, address4, loader_patch;
     unsigned profile; /* RDID comparison only. No vendor-specific storage or timing. */
     EosFIPhase phase;
     uint8_t last_command, id_index;
@@ -20,9 +20,11 @@ typedef struct {
 static inline void eos_fi_reset(EosFlashIF *s)
 {
     bool enabled = s->enabled;
+    bool loader_patch = s->loader_patch;
     unsigned profile = s->profile;
     memset(s, 0, sizeof(*s));
     s->enabled = enabled;
+    s->loader_patch = loader_patch;
     s->profile = profile;
 }
 
@@ -35,9 +37,17 @@ static inline bool eos_ml_lab_selected(const char *options)
     return options && !strcmp(options, EOS_110_DISPLAY ";ml-lab=1");
 }
 
+/* Opt-in cache-hack patch-write experiment. Only the two observed loader
+ * write locations may reach the ROM1 backing array through this selector. */
+static inline bool eos_ml_loader_selected(const char *options)
+{
+    return options && !strcmp(options, EOS_110_DISPLAY ";ml-loader=1");
+}
+
 static inline bool eos_display_selected(const char *options)
 {
-    return options && (!strcmp(options, EOS_110_DISPLAY) || eos_ml_lab_selected(options));
+    return options && (!strcmp(options, EOS_110_DISPLAY) || eos_ml_lab_selected(options) ||
+                       eos_ml_loader_selected(options));
 }
 
 static inline bool eos_jp51_selected(const char *options)
@@ -87,6 +97,7 @@ static inline int eos_fi_select(EosFlashIF *s, const char *model, const char *op
     if (!options || !strstr(options, "flash-id")) return 0;
     if (window) {
         s->profile = eos_fi_profile(options);
+        s->loader_patch = eos_ml_loader_selected(options);
         s->enabled = true;
         return 1;
     }
@@ -156,6 +167,11 @@ static inline bool eos_fi_bank_write(EosFlashIF *s, unsigned offset,
                                       unsigned width, uint8_t value)
 {
     if (!s->enabled) return false;
+    /* EOS2000D_110_ML_LOADER: only these two 32-bit cache-hack writes reach
+     * the ROM backing. The flash command window and all other writes keep
+     * their previous behavior. */
+    if (s->loader_patch && width == 4 && (offset == 0xC1B74u || offset == 0xC3B34u))
+        return false;
     if (!offset && width == 1 && s->regs[8] == 0x0707 && s->regs[9] == 0x0707)
         eos_fi_command(s, value);
     else { s->last_command = value; s->id_index = 0; s->phase = EOS_FI_UNSUPPORTED; }

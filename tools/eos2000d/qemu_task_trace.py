@@ -134,9 +134,15 @@ def capture(debugger, packet, arm_register, operation="context"):
         event.update(operation="create-call", name=cstring(debugger, registers[0]),
                      fifth_argument=debugger.memory(registers[13], 4).hex())
     elif pc in ENTRY_PCS:
-        if event["current"].get("entry") != hex32(pc):
+        current_entry = event["current"].get("entry")
+        if current_entry == hex32(pc):
+            event["operation"] = "entry"
+        elif current_entry not in {hex32(p) for p in ENTRY_PCS}:
+            # A loader-installed init task can call a historical task entry as
+            # an ordinary function. This is not a task entry dispatch.
+            event["operation"] = "context"
+        else:
             raise ValueError("task entry stop disagrees with its creation record")
-        event["operation"] = "entry"
     elif pc == 0xFE0D3D64:
         event["sequencer"] = debugger.memory(registers[4], 36).hex()
     elif pc == 0xFE0D3D1C:
