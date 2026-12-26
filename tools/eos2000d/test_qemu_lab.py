@@ -191,6 +191,20 @@ class LabSafetyTests(unittest.TestCase):
             return heap.capture(read, heap.STOPS[0])
         initial = capture()
         self.assertEqual(heap.verify(initial)["allocated"], 0)
+        # An isolated service observation is never a QEMU stop.
+        standalone = heap.read_rings(read)
+        self.assertNotIn("pc", standalone)
+        self.assertEqual(heap.verify_rings(standalone)["free_bytes"], available)
+        with self.assertRaises(ValueError):
+            heap.verify(standalone)
+        with self.assertRaises(ValueError):
+            heap.capture(read, 0x29898)
+        # Coalescing can toggle the low bit without changing block extent.
+        standalone["rings"][1][1][3] |= 1
+        self.assertEqual(heap.verify_rings(standalone)["free_blocks"], 1)
+        standalone["rings"][1][1][3] -= 4
+        with self.assertRaises(ValueError):
+            heap.verify_rings(standalone)
         for addr in (first, first+1, base+8, last+4, 0xc0220000):
             data[first][1] = addr
             with self.assertRaises(ValueError):

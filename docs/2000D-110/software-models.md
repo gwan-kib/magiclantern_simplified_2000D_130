@@ -1,5 +1,9 @@
 # Rebel T7 1.1.0 · Software-only startup experiments
 
+The separate [ARM service test](allocator-lab.md) exercises Canon allocation
+and release with synthetic stills. Under pressure Canon uses the proposed
+fixed tail. The service test provides no resident reservation or boot proof.
+
 **A QEMU test now starts on its own, runs the stills checks and hands the
 virtual CPU to Canon reset.** The test finishes before Canon takes ownership
 of the heap. There is no resident ML program or camera installation. No

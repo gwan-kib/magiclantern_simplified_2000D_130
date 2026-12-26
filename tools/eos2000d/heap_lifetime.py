@@ -20,6 +20,11 @@ def require(test, message):
 def capture(read, pc):
     """Traverse both rings with the guest halted, bounded before each read."""
     require(pc in STOPS, "unrecognized heap stop")
+    return dict(pc=pc, **read_rings(read))
+
+
+def read_rings(read):
+    """Read the heap independently of the frame experiment's stop sequence."""
 
     def words(address, n):
         raw = read(address, n * 4)
@@ -41,15 +46,20 @@ def capture(read, pc):
             ring.append(item)
             nxt = item[2]
         lists.append(ring)
-    snapshot = dict(pc=pc, capacity=size, remaining=remaining, rings=lists)
-    verify(snapshot)
+    snapshot = dict(capacity=size, remaining=remaining, rings=lists)
+    verify_rings(snapshot)
     return snapshot
 
 
 def verify(snapshot):
     """Both linked lists must independently reconcile with all extent boundaries."""
     require(isinstance(snapshot, dict) and snapshot.get("pc") in STOPS and
-            type(snapshot.get("pc")) is int and type(snapshot.get("remaining")) is int
+            type(snapshot.get("pc")) is int, "invalid heap observation")
+    return dict(pc=hex(snapshot["pc"]), **verify_rings(snapshot))
+
+
+def verify_rings(snapshot):
+    require(isinstance(snapshot, dict) and type(snapshot.get("remaining")) is int
             and type(snapshot.get("capacity")) is int and snapshot["capacity"] == END-BASE,
             "invalid heap observation")
     rings = snapshot.get("rings")
@@ -85,7 +95,7 @@ def verify(snapshot):
             owner = "free list" if free else "allocated list"
         cursor = end
     require(cursor == LAST and owner is not None, "incomplete heap coverage")
-    return dict(pc=hex(snapshot["pc"]), allocated=len(rings[0])-1,
+    return dict(allocated=len(rings[0])-1,
                 free_blocks=len(rings[1])-2, free_bytes=free_bytes,
                 candidate=owner, reserved_for_ml=False)
 
