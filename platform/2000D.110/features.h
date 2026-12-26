@@ -1,11 +1,56 @@
-#ifndef _cameraspecific_features_h_
-#define _cameraspecific_features_h_
+//#define CONFIG_HELLO_WORLD
 
-/*
- * EOS 2000D / Rebel T7 firmware 1.1.0 feature policy.
- *
- * During bring-up this file is an explicit allowlist. Do NOT include
- * all_features.h. No Magic Lantern user features are enabled.
- */
+#include "all_features.h"
 
-#endif
+
+//
+//	Nothing can be done in here, commented everything out
+//
+
+
+/* Can't Be Implemented */
+
+//#define FEATURE_DIGITAL_ZOOM_SHORTCUT
+//#define FEATURE_LV_3RD_PARTY_FLASH
+//#define FEATURE_FLASH_TWEAKS
+//#define FEATURE_EYEFI_TRICKS
+
+//#define DEBUG_TASK_HOOK
+
+
+//#define FEATURE_INTERMEDIATE_ISO_PHOTO_DISPLAY
+
+//#undef FEATURE_FLEXINFO
+
+//#undef FEATURE_SHOW_TASKS
+//#undef FEATURE_SHOW_CPU_USAGE
+//#undef FEATURE_SHOW_GUI_EVENTS
+
+//#undef FEATURE_SHOW_IMAGE_BUFFERS_INFO
+//#undef FEATURE_SHOW_EDMAC_INFO
+
+//#undef CONFIG_TSKMON
+#undef FEATURE_LV_ZOOM_SETTINGS
+#undef FEATURE_EXPO_ISO
+#undef FEATURE_FPS_OVERRIDE
+////////////////////////
+
+
+#undef FEATURE_FORCE_LIVEVIEW // Already Live View
+#undef FEATURE_MLU // No Mirror
+#undef FEATURE_MLU_HANDHELD
+#undef FEATURE_STICKY_DOF // No DOF button
+#undef FEATURE_IMAGE_EFFECTS // DigicV new effects check "Art Filter"
+#undef FEATURE_INTERMEDIATE_ISO_PHOTO_DISPLAY // Well.. it will work in 1 mode
+#undef FEATURE_AF_PATTERNS // No regular AF
+#undef FEATURE_VOICE_TAGS // Just to be sure
+#undef FEATURE_SHOW_IMAGE_BUFFERS_INFO
+#undef FEATURE_SHOW_EDMAC_INFO
+#undef FEATURE_SHOW_SIGNATURE
+#undef CONFIG_TSKMON
+#undef FEATURE_QUICK_ZOOM
+// Raw histogram is unavailable while CONFIG_RAW_PHOTO/LIVEVIEW are off;
+// the current core expects raw_histo_update only under FEATURE_RAW_HISTOGRAM.
+#undef FEATURE_HISTOGRAM
+#undef FEATURE_WAVEFORM
+#undef FEATURE_VECTORSCOPE

@@ -51,6 +51,10 @@ uint32_t edmac_write_chan = 0x06;
 #elif defined(CONFIG_1100D)
 uint32_t edmac_read_chan = 0x19;
 uint32_t edmac_write_chan = 0x04;
+#elif defined(CONFIG_2000D)
+/* ASSUMPTION (2000D.110 experimental): same channels as 1300D/2000D.130. */
+uint32_t edmac_read_chan = 0x19;
+uint32_t edmac_write_chan = 0x04;
 #else
 #error Please find some free EDMAC channels for your camera.
 #endif
